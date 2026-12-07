@@ -1,0 +1,416 @@
+{
+  "info": {
+    "name": "CryptInfo API",
+    "description": "Requests for the implemented CryptInfo backend endpoints. Create a snapshot before retrieving, verifying, or registering it. Snapshot creation stores its ID and fingerprint as collection variables. Registration sends a transaction to Solana Devnet only when you manually send that request.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "snapshotId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "commentaryId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "commentaryVerificationPayload",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/health",
+        "description": "Checks that the API server is responding."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('reports API status as ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Markets",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/markets?currency=usd&page=1&perPage=25",
+        "description": "Gets market data from CoinGecko. Change the query values as needed; perPage must be 250 or less."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('identifies CoinGecko as the source', () => pm.expect(body.source).to.eql('CoinGecko'));",
+              "pm.test('returns a data array and count', () => { pm.expect(body.data).to.be.an('array'); pm.expect(body.count).to.eql(body.data.length); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Solana Ecosystem Markets",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/markets/solana?currency=usd&page=1&perPage=25",
+        "description": "Gets market data for the Solana ecosystem from CoinGecko."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('identifies the Solana ecosystem category', () => pm.expect(body.category).to.eql('solana-ecosystem'));",
+              "pm.test('returns market data as an array', () => pm.expect(body.data).to.be.an('array'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Solana Analytics",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/analytics/solana?currency=usd&page=1&perPage=25",
+        "description": "Summarizes the latest saved snapshot and compares it with the previous snapshot using the same currency, page, and page size. Create at least one matching snapshot first."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('returns Solana analytics shape', () => { pm.expect(body.category).to.eql('solana-ecosystem'); pm.expect(body.currency).to.eql('usd'); pm.expect(body).to.have.property('summary'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Token Details (SOL)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/tokens/solana?currency=usd",
+        "description": "Gets token information and market details from CoinGecko. The token path value is CoinGecko's coin ID."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('returns SOL token details from CoinGecko', () => { pm.expect(body.source).to.eql('CoinGecko'); pm.expect(body.data.id).to.eql('solana'); pm.expect(body.data).to.have.property('currentPrice'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Solana Media Feed",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/media/solana?currency=usd&page=1&perPage=10",
+        "description": "Combines Solana ecosystem market context with CoinGecko news, guides, and provider insights. News and Insights endpoints require a CoinGecko Analyst API plan or higher and a Pro API URL. Headlines link to original publishers; article text is not copied into CryptInfo."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('includes Solana market context', () => { pm.expect(body.marketContext.category).to.eql('solana-ecosystem'); pm.expect(body.marketContext.topAssets).to.be.an('array'); });",
+              "pm.test('includes news, guides, CryptInfo commentary, and provider insights', () => { pm.expect(body.news.items).to.be.an('array'); pm.expect(body.articles.items).to.be.an('array'); pm.expect(body.analystCommentary.authoredByCryptInfo.items).to.be.an('array'); pm.expect(body.analystCommentary.providerInsights.items).to.be.an('array'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List Analyst Commentary",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/media/commentary?limit=10&coinId=solana",
+        "description": "Lists original CryptInfo editorial commentary tagged with CoinGecko ID solana."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200 and a list', () => { pm.response.to.have.status(200); pm.expect(body.data).to.be.an('array'); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Publish Analyst Commentary (manual)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" },
+          { "key": "x-media-editor-key", "value": "{{mediaEditorKey}}", "type": "text" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Example: Solana ecosystem research note\",\n  \"content\": \"Replace this with original, evidence-based analysis and cite your sources below.\",\n  \"authorName\": \"CryptInfo Research\",\n  \"authorRole\": \"Research editor\",\n  \"sourceLinks\": [],\n  \"relatedCoinIds\": [\"solana\"],\n  \"copyrightNotice\": \"© 2026 CryptInfo\",\n  \"license\": \"All rights reserved\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/media/commentary",
+        "description": "Publishing creates a public commentary record with author, source links, licence, and SHA-256 fingerprint. Configure MEDIA_EDITOR_API_KEY on the server and set mediaEditorKey in a local Postman environment variable; do not store or export that key with this collection. Replace the demonstration text before publishing."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('creates attributed commentary with HTTP 201', () => { pm.response.to.have.status(201); pm.expect(body.author.name).to.eql('CryptInfo Research'); pm.expect(body.hashAlgorithm).to.eql('SHA-256'); pm.expect(body.fingerprint).to.match(/^[a-f0-9]{64}$/); });",
+              "if (body.id) pm.collectionVariables.set('commentaryId', body.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Commentary Details",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}",
+        "description": "Gets the full commentary record and prepares its verification request body."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns commentary and SHA-256 fingerprint', () => { pm.response.to.have.status(200); pm.expect(body.fingerprint).to.match(/^[a-f0-9]{64}$/); });",
+              "const commentaryData = { title: body.title, content: body.content, authorName: body.author.name, authorRole: body.author.role, sourceLinks: body.sourceLinks, relatedCoinIds: body.relatedCoinIds, copyrightNotice: body.copyrightNotice, license: body.license, publishedAt: body.publishedAt };",
+              "pm.collectionVariables.set('commentaryVerificationPayload', JSON.stringify({ commentaryData }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Register Commentary on Solana Devnet (manual)",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register",
+        "description": "Manually submits the saved commentary fingerprint to Solana Devnet. This sends a real Devnet transaction using the server wallet."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns Devnet registration details', () => { pm.response.to.have.status(200); pm.expect(body.solanaRegistration.cluster).to.eql('devnet'); pm.expect(body.solanaRegistration.transactionSignature).to.be.a('string').and.not.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify Analyst Commentary",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{{commentaryVerificationPayload}}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/verify",
+        "description": "Recomputes the commentary fingerprint and checks the Devnet memo transaction. Run Get Commentary Details first; retry if the transaction has not reached finalized commitment yet."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('content fingerprint and Devnet record are verified', () => { pm.response.to.have.status(200); pm.expect(body.fingerprintMatches).to.eql(true); pm.expect(body.registered).to.eql(true); pm.expect(body.verified).to.eql(true); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create Solana Snapshot",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"currency\": \"usd\",\n  \"page\": 1,\n  \"perPage\": 25\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/snapshots/solana",
+        "description": "Fetches market data, stores a historical snapshot, and returns its SHA-256 fingerprint. The test script saves the response ID as the collection variable snapshotId for the registration request."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('creates snapshot with HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.test('response contains ID and SHA-256 fingerprint', () => { pm.expect(body.id).to.be.a('string').and.not.empty; pm.expect(body.hashAlgorithm).to.eql('SHA-256'); pm.expect(body.fingerprint).to.match(/^[a-f0-9]{64}$/); });",
+              "if (body.id) pm.collectionVariables.set('snapshotId', body.id);",
+              "if (body.fingerprint) pm.collectionVariables.set('snapshotFingerprint', body.fingerprint);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List Solana Snapshots",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/snapshots/solana?limit=10",
+        "description": "Lists recent stored Solana market snapshots and any registration details. Limit must be between 1 and 50."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('returns snapshot list and count', () => { pm.expect(body.data).to.be.an('array'); pm.expect(body.count).to.eql(body.data.length); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Register Snapshot on Solana Devnet",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register",
+        "description": "Manually sending this request submits the saved snapshot fingerprint to Solana Devnet using the server's configured wallet. Run Create Solana Snapshot first. This is a real Devnet transaction and may use Devnet SOL; it does not send mainnet funds."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('reports submission and an explorer link', () => { pm.expect(body.status).to.eql('submitted'); pm.expect(body.explorerUrl).to.include('cluster=devnet'); pm.expect(body.transactionSignature).to.be.a('string').and.not.empty; });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get Snapshot Details",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}",
+        "description": "Retrieves the complete saved snapshot. Its test script builds a verification payload from the response and stores it in the collection variable verificationPayload."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('includes the market data and fingerprint', () => { pm.expect(body.marketData).to.be.an('array').that.is.not.empty; pm.expect(body.fingerprint).to.match(/^[a-f0-9]{64}$/); });",
+              "const snapshotData = { source: body.source, category: body.category, currency: body.currency, page: body.page, perPage: body.perPage, count: body.count, retrievedAt: body.retrievedAt, marketData: body.marketData };",
+              "if (body.attribution) snapshotData.attribution = body.attribution;",
+              "pm.collectionVariables.set('verificationPayload', JSON.stringify({ snapshotData }));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify Snapshot Fingerprint",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{{verificationPayload}}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/verify",
+        "description": "Recomputes SHA-256 from the snapshot data supplied in the request, compares it with the stored fingerprint, and checks the saved memo transaction on Solana Devnet at finalized commitment. Run Get Snapshot Details first; it prepares verificationPayload automatically. If the transaction is still pending, wait briefly and send this request again."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const body = pm.response.json();",
+              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('recomputed fingerprint and on-chain memo are verified', () => { pm.expect(body.fingerprintMatches).to.eql(true); pm.expect(body.computedFingerprint).to.eql(body.fingerprint); pm.expect(body.registered).to.eql(true); pm.expect(body.verified).to.eql(true); pm.expect(body.solanaRegistration.chainVerification.status).to.eql('verified'); });",
+              "pm.test('includes Devnet provenance', () => { pm.expect(body.solanaRegistration.cluster).to.eql('devnet'); pm.expect(body.solanaRegistration.explorerUrl).to.include('cluster=devnet'); });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

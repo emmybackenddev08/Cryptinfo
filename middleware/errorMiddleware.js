@@ -4,10 +4,13 @@ function errorHandler(err, req, res, next) {
     return next(err);
   }
 
-  const statusCode = err.status >= 400 && err.status < 500 ? err.status : 500;
-  console.error(err);
+  const statusCode = err.status >= 400 && err.status < 600 ? err.status : 500;
+  // Do not log the full error object: upstream request configs can contain API keys.
+  if (statusCode >= 500) {
+    console.error('Request error:', err.name, `status=${statusCode}`);
+  }
   res.status(statusCode).json({
-    error: statusCode < 500 ? err.message : 'Internal server error',
+    error: err.publicMessage || (statusCode < 500 ? err.message : 'Internal server error'),
   });
 }
 
