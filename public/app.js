@@ -117,9 +117,10 @@ function renderMedia() {
 
 function renderSnapshot(snapshot) {
   state.snapshot = snapshot;
-  $('#snapshot-result').innerHTML = `<div class="snapshot-details"><div class="snapshot-detail-top"><strong>Snapshot selected</strong><span>${escapeHtml(snapshot.hashAlgorithm || 'SHA-256')}</span></div><div class="snapshot-meta"><span>Record ID</span><code>${escapeHtml(snapshot.id)}</code></div><div class="snapshot-meta"><span>Retrieved</span><strong>${escapeHtml(formatDate(snapshot.retrievedAt))}</strong></div><div class="snapshot-meta"><span>Assets</span><strong>${escapeHtml(snapshot.count)} · ${escapeHtml(snapshot.currency?.toUpperCase() || 'USD')}</strong></div><div class="snapshot-meta"><span>Fingerprint</span><code class="fingerprint">${escapeHtml(snapshot.fingerprint)}</code></div>${snapshot.solanaRegistration ? `<div class="registration-state">Registered on ${escapeHtml(snapshot.solanaRegistration.cluster || 'Solana Devnet')} · ${escapeHtml(snapshot.solanaRegistration.status || 'submitted')}</div>` : ''}</div>`;
-  $('#register-snapshot').disabled = Boolean(snapshot.solanaRegistration);
-  $('#verify-snapshot').disabled = !Array.isArray(snapshot.marketData);
+  const hasFingerprint = typeof snapshot.fingerprint === 'string' && /^[a-f\d]{64}$/i.test(snapshot.fingerprint);
+  $('#snapshot-result').innerHTML = `<div class="snapshot-details"><div class="snapshot-detail-top"><strong>Snapshot selected</strong><span>${escapeHtml(snapshot.hashAlgorithm || 'SHA-256')}</span></div><div class="snapshot-meta"><span>Record ID</span><code>${escapeHtml(snapshot.id)}</code></div><div class="snapshot-meta"><span>Retrieved</span><strong>${escapeHtml(formatDate(snapshot.retrievedAt))}</strong></div><div class="snapshot-meta"><span>Assets</span><strong>${escapeHtml(snapshot.count)} · ${escapeHtml(snapshot.currency?.toUpperCase() || 'USD')}</strong></div><div class="snapshot-meta"><span>Fingerprint</span><code class="fingerprint">${hasFingerprint ? escapeHtml(snapshot.fingerprint) : 'Missing or invalid in this record'}</code></div>${snapshot.solanaRegistration ? `<div class="registration-state">Registered on ${escapeHtml(snapshot.solanaRegistration.cluster || 'Solana Devnet')} · ${escapeHtml(snapshot.solanaRegistration.status || 'submitted')}</div>` : ''}</div>`;
+  $('#register-snapshot').disabled = Boolean(snapshot.solanaRegistration) || !hasFingerprint;
+  $('#verify-snapshot').disabled = !Array.isArray(snapshot.marketData) || !hasFingerprint;
 }
 
 function setAction(message, kind = '') {
@@ -130,8 +131,14 @@ function setAction(message, kind = '') {
 }
 
 function renderHistory(result) {
-  const snapshots = result.data || [];
-  $('#history-list').innerHTML = snapshots.map((snapshot) => `<button class="history-row" type="button" data-snapshot-id="${escapeHtml(snapshot.id)}"><span class="history-mark">${snapshot.solanaRegistration ? '✓' : '◈'}</span><span class="history-main"><strong>${escapeHtml(formatDate(snapshot.recordedAt || snapshot.retrievedAt))}</strong><small>${escapeHtml(snapshot.count)} assets · ${snapshot.solanaRegistration ? 'Registered on Devnet' : 'Not registered'}</small></span><code>${escapeHtml(snapshot.fingerprint.slice(0, 14))}…</code><span class="history-arrow">→</span></button>`).join('') || '<div class="empty-state compact">No saved snapshots yet. Create one to begin an audit trail.</div>';
+  const snapshots = Array.isArray(result?.data) ? result.data : [];
+  $('#history-list').innerHTML = snapshots.map((snapshot) => {
+    const fingerprint = typeof snapshot?.fingerprint === 'string' ? snapshot.fingerprint : '';
+    const recordId = typeof snapshot?.id === 'string' ? snapshot.id : '';
+    const fingerprintLabel = fingerprint ? `${escapeHtml(fingerprint.slice(0, 14))}…` : 'Fingerprint missing';
+    if (!recordId) return `<div class="history-row"><span class="history-mark">!</span><span class="history-main"><strong>Incomplete snapshot record</strong><small>${escapeHtml(fingerprintLabel)}</small></span></div>`;
+    return `<button class="history-row" type="button" data-snapshot-id="${escapeHtml(recordId)}"><span class="history-mark">${snapshot.solanaRegistration ? '✓' : '◈'}</span><span class="history-main"><strong>${escapeHtml(formatDate(snapshot.recordedAt || snapshot.retrievedAt))}</strong><small>${escapeHtml(snapshot.count)} assets · ${snapshot.solanaRegistration ? 'Registered on Devnet' : 'Not registered'}</small></span><code>${fingerprintLabel}</code><span class="history-arrow">→</span></button>`;
+  }).join('') || '<div class="empty-state compact">No saved snapshots yet. Create one to begin an audit trail.</div>';
   $('#history-list').querySelectorAll('[data-snapshot-id]').forEach((button) => button.addEventListener('click', () => loadSnapshot(button.dataset.snapshotId)));
 }
 
@@ -145,8 +152,12 @@ async function loadSnapshot(id) {
 
 async function refreshHistory() {
   $('#history-list').innerHTML = '<div class="empty-state compact">Loading saved snapshots…</div>';
-  try { renderHistory(await request('/api/snapshots/solana?limit=5')); }
-  catch (error) { $('#history-list').innerHTML = `<div class="empty-state compact">${escapeHtml(error.message)}. Check the database connection.</div>`; }
+  try {
+    const result = await request('/api/snapshots/solana?limit=5');
+    renderHistory(result);
+  } catch (error) {
+    $('#history-list').innerHTML = `<div class="empty-state compact">Could not load snapshot history: ${escapeHtml(error.message)}</div>`;
+  }
 }
 
 async function loadDashboard() {
@@ -187,10 +198,14 @@ $('#create-snapshot').addEventListener('click', async (event) => {
   button.disabled = true;
   setAction('Fetching and saving a fresh market snapshot…');
   try {
-    const snapshot = await request('/api/snapshots/solana', {
+    const createdSnapshot = await request('/api/snapshots/solana', {
       method: 'POST',
       body: JSON.stringify({ currency: 'usd', page: 1, perPage: Number($('#snapshot-page-size').value) }),
     });
+    // The create endpoint returns the fingerprint and metadata. Verification
+    // also needs the stored marketData, so load the complete record by ID.
+    renderSnapshot(createdSnapshot);
+    const snapshot = await request(`/api/snapshots/${encodeURIComponent(createdSnapshot.id)}`);
     renderSnapshot(snapshot);
     setAction(`Snapshot saved with SHA-256 fingerprint ${snapshot.fingerprint}.`);
     await refreshHistory();

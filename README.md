@@ -14,6 +14,46 @@ The backend is built with Node.js, Express, MongoDB/Mongoose, and CoinGecko. The
 - **Research attribution:** publish original commentary with its author, source links, copyright notice, and licence. Its fingerprint covers the content and attribution fields; the editor can register that fingerprint on Devnet.
 - **API foundations:** centralized error responses, input validation, Helmet security headers, CORS configuration, request limits, and a short-lived CoinGecko cache.
 
+## Problems CryptInfo addresses and solutions
+
+The timestamped snapshot problem below is one part of CryptInfo's purpose. The product also aims to make Solana market information easier to explore, clarify source and timing context, and provide attribution and integrity evidence for published research.
+
+### Market information is spread across pages and services
+
+**Problem:** Someone researching a Solana ecosystem asset may need to move between price pages, token details, analytics, news, and commentary to understand the market context.
+
+**Solution:** CryptInfo brings CoinGecko market listings, token information, snapshot-based analytics, and related media into one Solana-focused dashboard and API. Summaries describe the results returned for the requested page; they are not a complete measure of every asset in the ecosystem.
+
+### Sources and timing can be unclear
+
+**Problem:** A price or headline is harder to assess when readers cannot tell where it came from or when it was retrieved or published.
+
+**Solution:** Market snapshots record CoinGecko as the source and include the retrieval time. The media feed links to original publishers and displays author, publisher, and publication-time details where supplied. CoinGecko Insights are labeled as provider insights rather than attributed to a named analyst.
+
+### Research needs clear creator attribution
+
+**Problem:** Readers may not know who wrote analysis, what sources it used, or what copyright and licence terms apply.
+
+**Solution:** CryptInfo commentary supports author details, source links, copyright notices, and licence information. CryptInfo fingerprints submitted commentary and can register that fingerprint on Devnet, allowing readers to check whether the recorded version matches the registered fingerprint. This does not prevent copying or prove that the analysis is correct.
+
+### Historical snapshots can change after capture
+
+Cryptocurrency prices move constantly. If someone later asks, “What market data did CryptInfo show at that time, and has that saved record changed since?”, a current price page cannot answer the question. A database record can be useful evidence, but by itself it is controlled by the same service that stores it; an edit or an accidental change may not be obvious to someone reviewing it later.
+
+### Solution: timestamped snapshots with a public integrity check
+
+CryptInfo lets a user create a snapshot of CoinGecko's Solana ecosystem market response. It records the source and retrieval time, saves the full market data in MongoDB, and calculates a SHA-256 fingerprint from the snapshot. When registered, CryptInfo writes the snapshot ID and fingerprint to a Solana Devnet transaction. It does not put the full market data on the blockchain.
+
+Later, CryptInfo can load the saved snapshot, calculate its fingerprint again, and compare it with the original fingerprint and the blockchain registration. If the saved content changed after registration, its fingerprint should no longer match. Because the fingerprint is also registered on a public ledger, a reviewer can compare the record with an anchor outside CryptInfo's database.
+
+For example, if a snapshot recorded SOL at a particular price and someone later edits that saved price, verification should report a mismatch. This helps check the integrity and provenance of a historical record; it does not continuously track or prevent market price fluctuations.
+
+### Verification limits
+
+**What this proves:** that the data being checked matches the fingerprint registered for that snapshot, and that the fingerprint had been included in a Solana transaction by the transaction's block time.
+
+**What this does not prove:** that CoinGecko's original response was accurate, that the data was not manipulated before CryptInfo fingerprinted it, or who made a later change or why. A mismatch is a reason to investigate, not proof of a database intrusion or motive. CryptInfo currently uses Devnet for this workflow; Mainnet registration is not enabled.
+
 ## Requirements and setup
 
 Use Node.js 20 or newer. In PowerShell:
