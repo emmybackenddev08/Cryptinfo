@@ -24,20 +24,28 @@ test('health endpoint responds with status and security headers', async () => {
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
 });
 
-test('dashboard and its browser assets are served from the project root', async () => {
-  const [pageResponse, scriptResponse, styleResponse] = await Promise.all([
+test('dashboard, explainer, and browser assets are served from the project root', async () => {
+  const [pageResponse, scriptResponse, styleResponse, explainerResponse, explainerScriptResponse, explainerStyleResponse] = await Promise.all([
     fetch(`${baseUrl}/`),
     fetch(`${baseUrl}/app.js`),
     fetch(`${baseUrl}/styles.css`),
+    fetch(`${baseUrl}/cryptinfo-explainer.html`),
+    fetch(`${baseUrl}/explainer.js`),
+    fetch(`${baseUrl}/explainer.css`),
   ]);
   const page = await pageResponse.text();
   const script = await scriptResponse.text();
+  const explainer = await explainerResponse.text();
 
   assert.equal(pageResponse.status, 200);
   assert.match(page, /CryptInfo/);
   assert.equal(scriptResponse.status, 200);
   assert.match(script, /api\/snapshots\/solana/);
   assert.equal(styleResponse.status, 200);
+  assert.equal(explainerResponse.status, 200);
+  assert.match(explainer, /Two-minute explainer/);
+  assert.equal(explainerScriptResponse.status, 200);
+  assert.equal(explainerStyleResponse.status, 200);
 });
 
 test('invalid market query is rejected before calling CoinGecko', async () => {

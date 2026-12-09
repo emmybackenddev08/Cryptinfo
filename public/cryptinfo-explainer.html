@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10241d">
+    <meta name="description" content="A two-minute animated explainer about CryptInfo.">
+    <title>CryptInfo — Two-minute explainer</title>
+    <link rel="stylesheet" href="/explainer.css">
+    <script type="module" src="/explainer.js"></script>
+  </head>
+  <body>
+    <main class="stage" aria-live="polite">
+      <header class="topline">
+        <div class="brand"><span class="brand-icon"><i></i><i></i><i></i></span>crypt<span>info</span></div>
+        <div class="chapter"><span class="live-dot"></span> TWO-MINUTE EXPLAINER <b>·</b> SOLANA ECOSYSTEM</div>
+      </header>
+
+      <section class="scene" id="scene">
+        <div class="scene-copy">
+          <div class="eyebrow" id="eyebrow">KNOW THE DATA · VERIFY THE SOURCE</div>
+          <h1 id="title">CryptInfo</h1>
+          <p id="description">Market intelligence with a way to check the integrity of recorded data.</p>
+        </div>
+        <div class="visual" id="visual" aria-hidden="true"></div>
+      </section>
+
+      <footer class="bottomline">
+        <div class="caption-mark">NARRATION</div>
+        <p id="caption">Crypto prices move quickly. But when people look back at a chart or report, it can be hard to know exactly what data was shown, where it came from, or whether the saved record changed.</p>
+        <div class="timeline"><span id="progress"></span></div>
+        <div class="timecode"><span id="elapsed">00:00</span><span>/</span><span>02:00</span></div>
+      </footer>
+    </main>
+
+    <nav class="controls" aria-label="Explainer controls">
+      <button id="play-button" class="button primary" type="button">▶ Play with narration</button>
+      <button id="record-button" class="button" type="button">↓ Record WebM</button>
+      <button id="reset-button" class="button quiet" type="button">↺ Start over</button>
+      <span id="status" role="status">Ready. Recording saves a two-minute WebM video.</span>
+    </nav>
+  </body>
+</html>
