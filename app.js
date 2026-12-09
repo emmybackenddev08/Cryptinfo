@@ -13,7 +13,7 @@ import mediaRoutes from './routes/mediaRoutes.js';
 
 const app = express();
 const publicDirectory = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+const allowedOrigins = (process.env.CORS_ORIGIN)
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
