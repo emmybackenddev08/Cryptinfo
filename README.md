@@ -159,8 +159,15 @@ All routes below are prefixed with `/api`.
 | `GET` | `/snapshots/:id` | Retrieve a complete snapshot, including market data, for inspection or verification. |
 | `POST` | `/snapshots/:id/verify` | Recompute the submitted snapshot fingerprint and check the Devnet Memo transaction. |
 | `POST` | `/snapshots/:id/register` | Submit the snapshot fingerprint to Solana Devnet. |
+| `POST` | `/verification/transaction` | Publicly verify a snapshot by its Devnet transaction signature. Checks the transaction, CryptInfo wallet signer, memo fingerprint, and matching MongoDB snapshot. |
 
 Market endpoints accept `currency`, `page`, and `perPage`; `perPage` is limited to 250. Snapshot creation accepts optional `attribution` fields: `creator`, `copyrightNotice`, and `license`. When provided, those fields are included in the fingerprint.
+
+### Public verification by transaction signature
+
+Send `POST /api/verification/transaction` with `{ "signature": "<Devnet transaction signature>" }`. This endpoint does not require an account. It fetches the finalized Devnet transaction, checks that it succeeded and was signed by CryptInfo's configured Devnet wallet, parses the `cryptinfo:v1:<snapshotId>:<fingerprint>` memo, finds the corresponding MongoDB snapshot, and recomputes its fingerprint.
+
+Responses use `status: "verified"` when the transaction is authentic and the saved snapshot's recomputed fingerprint matches the on-chain fingerprint; `status: "not_verified"` when the transaction, signer, memo, or fingerprint does not match; and `status: "unable_to_verify"` when the transaction or saved snapshot is not currently available. The chain stores the snapshot ID and fingerprint, not the market data itself, so the full integrity comparison requires the matching snapshot to remain available in MongoDB.
 
 ## Media feed contents and attribution
 

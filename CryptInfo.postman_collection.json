@@ -24,6 +24,11 @@
       "key": "commentaryVerificationPayload",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "transactionSignature",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -407,6 +412,35 @@
               "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
               "pm.test('recomputed fingerprint and on-chain memo are verified', () => { pm.expect(body.fingerprintMatches).to.eql(true); pm.expect(body.computedFingerprint).to.eql(body.fingerprint); pm.expect(body.registered).to.eql(true); pm.expect(body.verified).to.eql(true); pm.expect(body.solanaRegistration.chainVerification.status).to.eql('verified'); });",
               "pm.test('includes Devnet provenance', () => { pm.expect(body.solanaRegistration.cluster).to.eql('devnet'); pm.expect(body.solanaRegistration.explorerUrl).to.include('cluster=devnet'); });"
+            ]
+          }
+        }
+      ]
+    }
+    ,
+    {
+      "name": "Verify by Transaction Signature (Public)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"signature\": \"{{transactionSignature}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/verification/transaction",
+        "description": "Publicly verifies a CryptInfo Solana Devnet transaction using its signature. Set transactionSignature to the signature returned during registration. The endpoint reads the memo, finds the snapshot in MongoDB, and recomputes its fingerprint. It does not require a user account."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('returns a recognized verification status', () => pm.expect(pm.response.json().status).to.be.oneOf(['verified', 'not_verified', 'unable_to_verify']));",
+              "pm.test('includes an explanatory message', () => pm.expect(pm.response.json().message).to.be.a('string').and.not.empty);"
             ]
           }
         }

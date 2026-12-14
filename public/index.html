@@ -185,6 +185,23 @@
             </article>
           </section>
 
+          <section class="panel public-verification-panel" aria-labelledby="public-verify-heading">
+            <div class="panel-heading">
+              <div><div class="section-kicker">PUBLIC VERIFICATION</div><h2 id="public-verify-heading">Verify with transaction signature</h2></div>
+              <span class="sha-badge public-sha-badge">DEVNET</span>
+            </div>
+            <p class="public-verify-copy">Anyone can check a CryptInfo registration using its public Solana Devnet transaction signature. CryptInfo looks up the on-chain fingerprint, then checks it against the snapshot saved in MongoDB.</p>
+            <form id="transaction-verification-form" class="transaction-verification-form">
+              <label class="field-label" for="transaction-signature">Solana transaction signature</label>
+              <div class="signature-input-row">
+                <input id="transaction-signature" name="signature" type="text" inputmode="latin" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" placeholder="Paste the Devnet transaction signature" required>
+                <button class="button button-primary" id="verify-transaction-button" type="submit">Verify transaction</button>
+              </div>
+            </form>
+            <p class="public-verify-note">The full market snapshot stays in MongoDB; only its ID and fingerprint are recorded on Solana. If the saved snapshot is unavailable, CryptInfo can find the transaction but cannot compare the snapshot contents.</p>
+            <div id="transaction-verification-result" class="transaction-verification-result" role="status" aria-live="polite" hidden></div>
+          </section>
+
           <section class="panel history-panel">
             <div class="panel-heading">
               <div><div class="section-kicker">AUDIT TRAIL</div><h2>Recent snapshots</h2></div>

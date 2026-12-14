@@ -41,7 +41,11 @@ async function request(url, options = {}) {
     headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(body.error || body.message || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
@@ -250,6 +254,58 @@ $('#verify-snapshot').addEventListener('click', async (event) => {
     setAction(message, result.verified ? 'success' : 'error');
   } catch (error) { setAction(error.message, 'error'); }
   finally { button.disabled = false; }
+});
+
+$('#transaction-verification-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $('#verify-transaction-button');
+  const resultElement = $('#transaction-verification-result');
+  const signature = $('#transaction-signature').value.trim();
+  button.disabled = true;
+  resultElement.hidden = false;
+  resultElement.className = 'transaction-verification-result';
+  resultElement.textContent = 'Looking up the transaction on Solana Devnet…';
+
+  try {
+    const result = await request('/api/verification/transaction', {
+      method: 'POST',
+      body: JSON.stringify({ signature }),
+    });
+    const statusClass = result.status === 'verified'
+      ? 'verified'
+      : result.status === 'not_verified'
+        ? 'not-verified'
+        : 'unable-to-verify';
+    const statusLabel = result.status === 'verified'
+      ? 'Verified'
+      : result.status === 'not_verified'
+        ? 'Not verified'
+        : 'Unable to verify';
+    const explorerUrl = safeUrl(result.explorerUrl);
+    const details = [
+      result.snapshot?.id ? `<div>Snapshot ID: <code>${escapeHtml(result.snapshot.id)}</code></div>` : '',
+      result.snapshot?.retrievedAt ? `<div>Retrieved: ${escapeHtml(formatDate(result.snapshot.retrievedAt))}</div>` : '',
+      result.authorityAddress ? `<div>CryptInfo Devnet wallet: <code>${escapeHtml(result.authorityAddress)}</code></div>` : '',
+      typeof result.fingerprintMatches === 'boolean'
+        ? `<div>Snapshot fingerprint matches transaction: <strong>${result.fingerprintMatches ? 'Yes' : 'No'}</strong></div>`
+        : '',
+      typeof result.storedFingerprintMatches === 'boolean' && !result.storedFingerprintMatches
+        ? '<div>The fingerprint field saved in MongoDB differs from the Devnet record.</div>'
+        : '',
+      explorerUrl ? `<div><a href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer">View Devnet transaction</a></div>` : '',
+    ].filter(Boolean).join('');
+
+    resultElement.className = `transaction-verification-result ${statusClass}`;
+    resultElement.innerHTML = `<strong>${statusLabel}</strong><p>${escapeHtml(result.message || 'Verification completed.')}</p>${details ? `<div class="verification-result-meta">${details}</div>` : ''}`;
+  } catch (error) {
+    const resultClass = error.status === 503 || error.status === 429 ? 'unable-to-verify' : 'not-verified';
+    resultElement.className = `transaction-verification-result ${resultClass}`;
+    resultElement.innerHTML = `<strong>${resultElement.classList.contains('unable-to-verify') ? 'Unable to verify' : 'Not verified'}</strong><p>${escapeHtml(error.message)}</p>`;
+  } finally {
+    button.disabled = false;
+    form.querySelector('input').focus();
+  }
 });
 
 loadDashboard();

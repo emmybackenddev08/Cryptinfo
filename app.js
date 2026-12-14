@@ -10,6 +10,7 @@ import analyticsRoutes from './routes/analyticsRoutes.js';
 import tokenRoutes from './routes/tokenRoutes.js';
 import apiRateLimit from './middleware/rateLimitimgMiddleware.js';
 import mediaRoutes from './routes/mediaRoutes.js';
+import verificationRoutes from './routes/verificationRoutes.js';
 
 const app = express();
 const publicDirectory = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
@@ -38,6 +39,7 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/tokens', tokenRoutes);
 app.use('/api/media', mediaRoutes);
 app.use('/api/snapshots', snapshotRoutes);
+app.use('/api/verification', verificationRoutes);
 
 // Serve the dashboard from the same origin as the API.
 app.use(express.static(publicDirectory));

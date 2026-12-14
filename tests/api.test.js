@@ -37,7 +37,21 @@ test('dashboard and its browser assets are served from the project root', async 
   assert.match(page, /CryptInfo/);
   assert.equal(scriptResponse.status, 200);
   assert.match(script, /api\/snapshots\/solana/);
+  assert.match(page, /transaction-verification-form/);
   assert.equal(styleResponse.status, 200);
+});
+
+test('public transaction verification rejects malformed signatures before RPC lookup', async () => {
+  const response = await fetch(`${baseUrl}/api/verification/transaction`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ signature: 'not-a-solana-signature' }),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.equal(body.status, 'not_verified');
+  assert.match(body.message, /Base58 Solana transaction signature/);
 });
 
 test('invalid market query is rejected before calling CoinGecko', async () => {

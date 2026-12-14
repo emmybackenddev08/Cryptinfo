@@ -2,6 +2,7 @@ import MarketSnapshot from '../models/marketSnapshot.js';
 import getMarkets from './coingeckoService.js';
 import { createSnapshotFingerprint } from '../utils/fingerprint.js';
 import {
+  getFingerprintRegistrationFromDevnet,
   registerFingerprintOnDevnet,
   verifyFingerprintOnDevnet,
 } from './solanaService.js';
@@ -123,6 +124,123 @@ async function verifySolanaSnapshot(snapshotId, submittedSnapshot) {
   };
 }
 
+async function verifySnapshotByTransactionSignature(signature) {
+  const registration = await getFingerprintRegistrationFromDevnet(signature);
+  const explorerUrl = `https://explorer.solana.com/tx/${signature}?cluster=devnet`;
+
+  if (!registration.transactionFound) {
+    return {
+      status: 'unable_to_verify',
+      message: 'Solana Devnet has not returned a finalized transaction for this signature yet.',
+      transactionFound: false,
+      snapshotAvailable: false,
+      transactionSignature: signature,
+      explorerUrl,
+    };
+  }
+
+  if (!registration.transactionSucceeded) {
+    return {
+      status: 'not_verified',
+      message: 'The Solana transaction did not succeed.',
+      transactionFound: true,
+      transactionSucceeded: false,
+      snapshotAvailable: false,
+      transactionSignature: signature,
+      slot: registration.slot,
+      blockTime: registration.blockTime,
+      explorerUrl,
+    };
+  }
+
+  if (!registration.authorityMatches) {
+    return {
+      status: 'not_verified',
+      message: 'The transaction was not signed by CryptInfo’s configured Devnet wallet.',
+      transactionFound: true,
+      transactionSucceeded: true,
+      authorityMatches: false,
+      snapshotAvailable: false,
+      transactionSignature: signature,
+      slot: registration.slot,
+      blockTime: registration.blockTime,
+      explorerUrl,
+    };
+  }
+
+  if (!registration.snapshotId || !registration.fingerprint) {
+    return {
+      status: 'not_verified',
+      message: 'This successful transaction does not contain a valid CryptInfo snapshot fingerprint.',
+      transactionFound: true,
+      transactionSucceeded: true,
+      snapshotAvailable: false,
+      transactionSignature: signature,
+      slot: registration.slot,
+      blockTime: registration.blockTime,
+      explorerUrl,
+    };
+  }
+
+  let snapshot;
+  try {
+    snapshot = await MarketSnapshot.findById(registration.snapshotId).lean();
+  } catch {
+    const error = new Error('The transaction was found, but CryptInfo could not retrieve the snapshot from MongoDB.');
+    error.status = 503;
+    error.publicMessage = error.message;
+    throw error;
+  }
+  if (!snapshot) {
+    return {
+      status: 'unable_to_verify',
+      message: 'The Devnet transaction is valid, but CryptInfo no longer has the matching snapshot data in MongoDB.',
+      transactionFound: true,
+      transactionSucceeded: true,
+      snapshotAvailable: false,
+      snapshotId: registration.snapshotId,
+      onChainFingerprint: registration.fingerprint,
+      transactionSignature: signature,
+      slot: registration.slot,
+      blockTime: registration.blockTime,
+      explorerUrl,
+    };
+  }
+
+  const computedFingerprint = createSnapshotFingerprint(snapshot);
+  const fingerprintMatches = computedFingerprint === registration.fingerprint;
+  const storedFingerprintMatches = snapshot.fingerprint === registration.fingerprint;
+
+  return {
+    status: fingerprintMatches ? 'verified' : 'not_verified',
+    message: fingerprintMatches
+      ? 'The saved snapshot matches the fingerprint recorded in this successful Solana Devnet transaction.'
+      : 'The saved snapshot does not match the fingerprint recorded in this Solana Devnet transaction.',
+    transactionFound: true,
+    transactionSucceeded: true,
+    authorityMatches: true,
+    authorityAddress: registration.authorityAddress,
+    snapshotAvailable: true,
+    fingerprintMatches,
+    storedFingerprintMatches,
+    snapshot: {
+      id: snapshot._id,
+      source: snapshot.source,
+      category: snapshot.category,
+      currency: snapshot.currency,
+      count: snapshot.count,
+      retrievedAt: snapshot.retrievedAt,
+      hashAlgorithm: snapshot.hashAlgorithm,
+    },
+    onChainFingerprint: registration.fingerprint,
+    computedFingerprint,
+    transactionSignature: signature,
+    slot: registration.slot,
+    blockTime: registration.blockTime,
+    explorerUrl,
+  };
+}
+
 async function registerSolanaSnapshot(snapshotId) {
   const snapshot = await MarketSnapshot.findById(snapshotId);
 
@@ -165,5 +283,6 @@ export {
   getSolanaSnapshotById,
   getRecentSolanaSnapshots,
   registerSolanaSnapshot,
+  verifySnapshotByTransactionSignature,
   verifySolanaSnapshot,
 };
