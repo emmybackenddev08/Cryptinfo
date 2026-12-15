@@ -3,7 +3,8 @@ import getMarkets from './coingeckoService.js';
 import { createSnapshotFingerprint } from '../utils/fingerprint.js';
 import {
   getFingerprintRegistrationFromDevnet,
-  registerFingerprintOnDevnet,
+  prepareFingerprintRegistration,
+  confirmFingerprintRegistration,
   verifyFingerprintOnDevnet,
 } from './solanaService.js';
 
@@ -241,8 +242,15 @@ async function verifySnapshotByTransactionSignature(signature) {
   };
 }
 
-async function registerSolanaSnapshot(snapshotId) {
-  const snapshot = await MarketSnapshot.findById(snapshotId);
+async function prepareSolanaSnapshotRegistration(snapshotId, walletAddress) {
+  if (walletAddress !== process.env.SOLANA_AUTHORITY_ADDRESS?.trim()) {
+    const error = new Error('Connect the configured CryptInfo Phantom Devnet wallet before registering.');
+    error.status = 403;
+    error.publicMessage = error.message;
+    throw error;
+  }
+
+  const snapshot = await MarketSnapshot.findById(snapshotId).lean();
 
   if (!snapshot) {
     const error = new Error('Snapshot not found.');
@@ -262,27 +270,65 @@ async function registerSolanaSnapshot(snapshotId) {
   }
 
   if (snapshot.solanaTransactionSignature) {
-    return snapshot;
+    const existingRegistration = await verifyFingerprintOnDevnet({
+      snapshotId: snapshot._id.toString(),
+      fingerprint: snapshot.fingerprint,
+      signature: snapshot.solanaTransactionSignature,
+    });
+    if (existingRegistration.status === 'verified') {
+      return {
+        alreadyRegistered: true,
+        id: snapshot._id,
+        fingerprint: snapshot.fingerprint,
+        cluster: snapshot.solanaCluster,
+        status: snapshot.solanaSubmissionStatus,
+        submittedAt: snapshot.solanaSubmittedAt,
+        transactionSignature: snapshot.solanaTransactionSignature,
+        explorerUrl: `https://explorer.solana.com/tx/${snapshot.solanaTransactionSignature}?cluster=devnet`,
+      };
+    }
   }
 
-  const signature = await registerFingerprintOnDevnet({
-    snapshotId: snapshot.id,
+  const prepared = await prepareFingerprintRegistration({
+    snapshotId: snapshot._id.toString(),
+    fingerprint: snapshot.fingerprint,
+    walletAddress,
+  });
+
+  return { ...prepared, alreadyRegistered: false };
+}
+
+async function confirmSolanaSnapshotRegistration(snapshotId, signature) {
+  const snapshot = await MarketSnapshot.findById(snapshotId);
+  if (!snapshot) {
+    const error = new Error('Snapshot not found.');
+    error.status = 404;
+    error.publicMessage = error.message;
+    throw error;
+  }
+
+  const registration = await confirmFingerprintRegistration({
+    signature,
+    snapshotId: snapshot._id.toString(),
     fingerprint: snapshot.fingerprint,
   });
 
   snapshot.solanaCluster = 'devnet';
   snapshot.solanaTransactionSignature = signature;
+  snapshot.solanaAuthorityAddress = registration.authorityAddress;
   snapshot.solanaSubmissionStatus = 'submitted';
   snapshot.solanaSubmittedAt = new Date();
 
-  return snapshot.save();
+  await snapshot.save();
+  return snapshot;
 }
 
 export {
   createSolanaSnapshot,
   getSolanaSnapshotById,
   getRecentSolanaSnapshots,
-  registerSolanaSnapshot,
+  prepareSolanaSnapshotRegistration,
+  confirmSolanaSnapshotRegistration,
   verifySnapshotByTransactionSignature,
   verifySolanaSnapshot,
 };

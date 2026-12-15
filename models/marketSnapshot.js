@@ -67,6 +67,10 @@ const marketSnapshotSchema = new Schema(
       type: String,
       default: null,
     },
+    solanaAuthorityAddress: {
+      type: String,
+      default: null,
+    },
     solanaSubmissionStatus: {
       type: String,
       enum: ['submitted'],

@@ -1,5 +1,8 @@
 const $ = (selector) => document.querySelector(selector);
-const state = { market: [], media: null, snapshot: null, mediaTab: 'news' };
+const state = {
+  market: [], media: null, snapshot: null, mediaTab: 'news',
+  phantomProvider: null, walletAddress: null,
+};
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const currencyFormat = new Intl.NumberFormat('en-US', {
@@ -123,8 +126,37 @@ function renderSnapshot(snapshot) {
   state.snapshot = snapshot;
   const hasFingerprint = typeof snapshot.fingerprint === 'string' && /^[a-f\d]{64}$/i.test(snapshot.fingerprint);
   $('#snapshot-result').innerHTML = `<div class="snapshot-details"><div class="snapshot-detail-top"><strong>Snapshot selected</strong><span>${escapeHtml(snapshot.hashAlgorithm || 'SHA-256')}</span></div><div class="snapshot-meta"><span>Record ID</span><code>${escapeHtml(snapshot.id)}</code></div><div class="snapshot-meta"><span>Retrieved</span><strong>${escapeHtml(formatDate(snapshot.retrievedAt))}</strong></div><div class="snapshot-meta"><span>Assets</span><strong>${escapeHtml(snapshot.count)} · ${escapeHtml(snapshot.currency?.toUpperCase() || 'USD')}</strong></div><div class="snapshot-meta"><span>Fingerprint</span><code class="fingerprint">${hasFingerprint ? escapeHtml(snapshot.fingerprint) : 'Missing or invalid in this record'}</code></div>${snapshot.solanaRegistration ? `<div class="registration-state">Registered on ${escapeHtml(snapshot.solanaRegistration.cluster || 'Solana Devnet')} · ${escapeHtml(snapshot.solanaRegistration.status || 'submitted')}</div>` : ''}</div>`;
-  $('#register-snapshot').disabled = Boolean(snapshot.solanaRegistration) || !hasFingerprint;
+  $('#register-snapshot').disabled = !hasFingerprint || !state.walletAddress;
+  $('#register-snapshot').innerHTML = snapshot.solanaRegistration
+    ? 'Check / retry Phantom registration <span>↗</span>'
+    : 'Register with Phantom <span>↗</span>';
   $('#verify-snapshot').disabled = !Array.isArray(snapshot.marketData) || !hasFingerprint;
+}
+
+function getPhantomProvider() {
+  const provider = window.phantom?.solana;
+  return provider?.isPhantom ? provider : null;
+}
+
+function updatePhantomWallet(publicKey) {
+  state.walletAddress = publicKey?.toString() || null;
+  $('#phantom-wallet-status').textContent = state.walletAddress
+    ? `Connected Phantom wallet: ${state.walletAddress}`
+    : 'Phantom is not connected.';
+  $('#connect-phantom').textContent = state.walletAddress ? 'Phantom connected' : 'Connect Phantom';
+  if (state.snapshot) renderSnapshot(state.snapshot);
+}
+
+async function connectPhantom({ onlyIfTrusted = false } = {}) {
+  const provider = getPhantomProvider();
+  if (!provider) {
+    throw new Error('Phantom was not detected. Open this dashboard in a browser with the Phantom extension installed.');
+  }
+
+  state.phantomProvider = provider;
+  const connection = await provider.connect(onlyIfTrusted ? { onlyIfTrusted: true } : undefined);
+  updatePhantomWallet(connection.publicKey);
+  return provider;
 }
 
 function setAction(message, kind = '') {
@@ -197,6 +229,22 @@ document.querySelectorAll('[data-media-tab]').forEach((button) => button.addEven
 $('#refresh-button').addEventListener('click', loadDashboard);
 $('#refresh-history').addEventListener('click', refreshHistory);
 
+$('#connect-phantom').addEventListener('click', async () => {
+  try {
+    await connectPhantom();
+  } catch (error) {
+    $('#phantom-wallet-status').textContent = error.message || 'Could not connect to Phantom.';
+  }
+});
+
+const initialPhantomProvider = getPhantomProvider();
+if (initialPhantomProvider) {
+  state.phantomProvider = initialPhantomProvider;
+  initialPhantomProvider.on('disconnect', () => updatePhantomWallet(null));
+  initialPhantomProvider.on('accountChanged', (publicKey) => updatePhantomWallet(publicKey));
+  connectPhantom({ onlyIfTrusted: true }).catch(() => {});
+}
+
 $('#create-snapshot').addEventListener('click', async (event) => {
   const button = event.currentTarget;
   button.disabled = true;
@@ -218,18 +266,50 @@ $('#create-snapshot').addEventListener('click', async (event) => {
 });
 
 $('#register-snapshot').addEventListener('click', async (event) => {
-  if (!state.snapshot) return;
+  if (!state.snapshot || !state.walletAddress || !state.phantomProvider) return;
   const button = event.currentTarget;
   button.disabled = true;
-  setAction('Submitting fingerprint registration to Solana Devnet…');
+  setAction('Preparing the snapshot fingerprint transaction for Phantom…');
   try {
-    const result = await request(`/api/snapshots/${encodeURIComponent(state.snapshot.id)}/register`, { method: 'POST' });
+    const prepared = await request(`/api/snapshots/${encodeURIComponent(state.snapshot.id)}/register/prepare`, {
+      method: 'POST',
+      body: JSON.stringify({ walletAddress: state.walletAddress }),
+    });
+
+    let result = prepared;
+    if (!prepared.alreadyRegistered) {
+      setAction('Review and approve the fingerprint memo transaction in Phantom.');
+      const phantomResult = await state.phantomProvider.request({
+        method: 'signAndSendTransaction',
+        params: { message: prepared.transactionBase58 },
+      });
+      const signature = typeof phantomResult === 'string' ? phantomResult : phantomResult?.signature;
+      if (typeof signature !== 'string') throw new Error('Phantom did not return a transaction signature.');
+
+      setAction('Transaction sent. Waiting for Devnet finalization…');
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        try {
+          result = await request(`/api/snapshots/${encodeURIComponent(state.snapshot.id)}/register/confirm`, {
+            method: 'POST',
+            body: JSON.stringify({ signature }),
+          });
+          break;
+        } catch (error) {
+          if (error.status !== 409 || attempt === 11) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+      }
+    }
+
     state.snapshot.solanaRegistration = result;
     renderSnapshot(state.snapshot);
-    setAction(`Registered on ${result.cluster}: ${result.transactionSignature}`);
-    if (safeUrl(result.explorerUrl)) setAction(`Registered on ${result.cluster}: ${result.transactionSignature} · Explorer: ${result.explorerUrl}`);
+    setAction(`${result.alreadyRegistered ? 'Already registered' : 'Registered'} on ${result.cluster}: ${result.transactionSignature}`);
+    if (safeUrl(result.explorerUrl)) setAction(`${result.alreadyRegistered ? 'Already registered' : 'Registered'} on ${result.cluster}: ${result.transactionSignature} · Explorer: ${result.explorerUrl}`);
     await refreshHistory();
-  } catch (error) { button.disabled = false; setAction(error.message, 'error'); }
+  } catch (error) {
+    button.disabled = false;
+    setAction(error.message || 'Phantom registration failed.', 'error');
+  }
 });
 
 $('#verify-snapshot').addEventListener('click', async (event) => {

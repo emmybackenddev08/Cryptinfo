@@ -2,7 +2,8 @@ import {
   createSolanaSnapshot as saveSolanaSnapshot,
   getSolanaSnapshotById,
   getRecentSolanaSnapshots,
-  registerSolanaSnapshot as submitSolanaSnapshot,
+  prepareSolanaSnapshotRegistration as prepareSnapshotRegistration,
+  confirmSolanaSnapshotRegistration as confirmSnapshotRegistration,
   verifySolanaSnapshot as checkSolanaSnapshot,
 } from '../services/snapshotService.js';
 
@@ -125,6 +126,7 @@ async function listSolanaSnapshots(req, res, next) {
         solanaRegistration: snapshot.solanaTransactionSignature
           ? {
               cluster: snapshot.solanaCluster,
+              authorityAddress: snapshot.solanaAuthorityAddress,
               status: snapshot.solanaSubmissionStatus,
               submittedAt: snapshot.solanaSubmittedAt,
               transactionSignature: snapshot.solanaTransactionSignature,
@@ -138,23 +140,46 @@ async function listSolanaSnapshots(req, res, next) {
   }
 }
 
-async function registerSnapshotOnSolana(req, res, next) {
+async function prepareSnapshotOnSolana(req, res, next) {
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
     return next(createInputError('snapshot id must be a valid MongoDB ObjectId.'));
   }
 
-  try {
-    const snapshot = await submitSolanaSnapshot(req.params.id);
-    const signature = snapshot.solanaTransactionSignature;
+  const walletAddress = req.body?.walletAddress;
+  if (typeof walletAddress !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(walletAddress)) {
+    return next(createInputError('walletAddress must be a valid Solana public address.'));
+  }
 
+  try {
+    const result = await prepareSnapshotRegistration(req.params.id, walletAddress);
+    return res.status(200).json(result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function confirmSnapshotOnSolana(req, res, next) {
+  if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
+    return next(createInputError('snapshot id must be a valid MongoDB ObjectId.'));
+  }
+
+  const signature = req.body?.signature;
+  if (typeof signature !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature.trim())) {
+    return next(createInputError('signature must be a valid Base58 Solana transaction signature.'));
+  }
+
+  try {
+    const snapshot = await confirmSnapshotRegistration(req.params.id, signature.trim());
+    const transactionSignature = snapshot.solanaTransactionSignature;
     return res.status(200).json({
       id: snapshot.id,
       fingerprint: snapshot.fingerprint,
       cluster: snapshot.solanaCluster,
+      authorityAddress: snapshot.solanaAuthorityAddress,
       status: snapshot.solanaSubmissionStatus,
       submittedAt: snapshot.solanaSubmittedAt,
-      transactionSignature: signature,
-      explorerUrl: `https://explorer.solana.com/tx/${signature}?cluster=devnet`,
+      transactionSignature,
+      explorerUrl: `https://explorer.solana.com/tx/${transactionSignature}?cluster=devnet`,
     });
   } catch (error) {
     return next(error);
@@ -240,6 +265,7 @@ async function getSnapshot(req, res, next) {
       solanaRegistration: snapshot.solanaTransactionSignature
         ? {
             cluster: snapshot.solanaCluster,
+            authorityAddress: snapshot.solanaAuthorityAddress,
             status: snapshot.solanaSubmissionStatus,
             submittedAt: snapshot.solanaSubmittedAt,
             transactionSignature: snapshot.solanaTransactionSignature,
@@ -256,6 +282,7 @@ export {
   createSolanaSnapshot,
   getSnapshot,
   listSolanaSnapshots,
-  registerSnapshotOnSolana,
+  prepareSnapshotOnSolana,
+  confirmSnapshotOnSolana,
   verifySnapshot,
 };

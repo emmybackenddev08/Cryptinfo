@@ -2,7 +2,8 @@ import {
   createAnalystCommentary as saveAnalystCommentary,
   getAnalystCommentary as listAnalystCommentary,
   getAnalystCommentaryById,
-  registerAnalystCommentary as submitAnalystCommentary,
+  prepareAnalystCommentaryRegistration,
+  confirmAnalystCommentaryRegistration,
   verifyAnalystCommentary as checkAnalystCommentary,
 } from '../services/mediaCommentaryService.js';
 
@@ -106,6 +107,7 @@ function serializeCommentary(commentary) {
     solanaRegistration: commentary.solanaTransactionSignature
       ? {
           cluster: commentary.solanaCluster,
+          authorityAddress: commentary.solanaAuthorityAddress,
           submittedAt: commentary.solanaSubmittedAt,
           transactionSignature: commentary.solanaTransactionSignature,
           explorerUrl: `https://explorer.solana.com/tx/${commentary.solanaTransactionSignature}?cluster=devnet`,
@@ -155,10 +157,30 @@ async function getCommentary(req, res, next) {
   }
 }
 
-async function registerCommentary(req, res, next) {
+async function prepareCommentaryRegistration(req, res, next) {
   if (!validId(req.params.id)) return next(inputError('commentary id must be a valid MongoDB ObjectId.'));
+  const walletAddress = req.body?.walletAddress;
+  if (typeof walletAddress !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(walletAddress)) {
+    return next(inputError('walletAddress must be a valid Solana public address.'));
+  }
+
   try {
-    const commentary = await submitAnalystCommentary(req.params.id);
+    const result = await prepareAnalystCommentaryRegistration(req.params.id, walletAddress);
+    return res.status(200).json(result);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function confirmCommentaryRegistration(req, res, next) {
+  if (!validId(req.params.id)) return next(inputError('commentary id must be a valid MongoDB ObjectId.'));
+  const signature = req.body?.signature;
+  if (typeof signature !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature.trim())) {
+    return next(inputError('signature must be a valid Base58 Solana transaction signature.'));
+  }
+
+  try {
+    const commentary = await confirmAnalystCommentaryRegistration(req.params.id, signature.trim());
     return res.status(200).json(serializeCommentary(commentary));
   } catch (error) {
     return next(error);
@@ -178,4 +200,11 @@ async function verifyCommentary(req, res, next) {
   }
 }
 
-export { createCommentary, getCommentary, listCommentary, registerCommentary, verifyCommentary };
+export {
+  createCommentary,
+  getCommentary,
+  listCommentary,
+  prepareCommentaryRegistration,
+  confirmCommentaryRegistration,
+  verifyCommentary,
+};

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "CryptInfo API",
-    "description": "Requests for the implemented CryptInfo backend endpoints. Create a snapshot before retrieving, verifying, or registering it. Snapshot creation stores its ID and fingerprint as collection variables. Registration sends a transaction to Solana Devnet only when you manually send that request.",
+    "description": "Requests for CryptInfo API endpoints. Create a snapshot before retrieving or verifying it. Snapshot creation stores its ID and fingerprint as collection variables. Phantom signs and submits Devnet registration transactions; Postman can prepare and confirm those transactions but cannot sign them.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -22,6 +22,11 @@
     },
     {
       "key": "commentaryVerificationPayload",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "phantomWalletAddress",
       "value": "",
       "type": "string"
     },
@@ -241,12 +246,17 @@
       ]
     },
     {
-      "name": "Register Commentary on Solana Devnet (manual)",
+      "name": "Prepare Commentary Registration for Phantom",
       "request": {
         "method": "POST",
-        "header": [],
-        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register",
-        "description": "Manually submits the saved commentary fingerprint to Solana Devnet. This sends a real Devnet transaction using the server wallet."
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"walletAddress\": \"{{phantomWalletAddress}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register/prepare",
+        "description": "Prepares the commentary memo transaction for Phantom. Set phantomWalletAddress first, then sign and send the returned transactionBase58 through Phantom before using the confirm request."
       },
       "event": [
         {
@@ -255,11 +265,25 @@
             "type": "text/javascript",
             "exec": [
               "const body = pm.response.json();",
-              "pm.test('returns Devnet registration details', () => { pm.response.to.have.status(200); pm.expect(body.solanaRegistration.cluster).to.eql('devnet'); pm.expect(body.solanaRegistration.transactionSignature).to.be.a('string').and.not.empty; });"
+              "pm.test('returns an unsigned Phantom transaction', () => { pm.response.to.have.status(200); pm.expect(body.transactionBase58).to.be.a('string').and.not.empty; });"
             ]
           }
         }
       ]
+    },
+    {
+      "name": "Confirm Commentary Registration from Phantom",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"signature\": \"{{transactionSignature}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register/confirm",
+        "description": "After Phantom signs and sends the prepared commentary transaction, put its signature in transactionSignature and send this request. The API verifies the finalized Devnet memo before saving it."
+      }
     },
     {
       "name": "Verify Analyst Commentary",
@@ -341,12 +365,17 @@
       ]
     },
     {
-      "name": "Register Snapshot on Solana Devnet",
+      "name": "Prepare Snapshot Registration for Phantom",
       "request": {
         "method": "POST",
-        "header": [],
-        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register",
-        "description": "Manually sending this request submits the saved snapshot fingerprint to Solana Devnet using the server's configured wallet. Run Create Solana Snapshot first. This is a real Devnet transaction and may use Devnet SOL; it does not send mainnet funds."
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"walletAddress\": \"{{phantomWalletAddress}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register/prepare",
+        "description": "Prepares the saved snapshot fingerprint transaction for Phantom. Set phantomWalletAddress first, then sign and send the returned transactionBase58 through Phantom before using the confirm request."
       },
       "event": [
         {
@@ -356,11 +385,25 @@
             "exec": [
               "const body = pm.response.json();",
               "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
-              "pm.test('reports submission and an explorer link', () => { pm.expect(body.status).to.eql('submitted'); pm.expect(body.explorerUrl).to.include('cluster=devnet'); pm.expect(body.transactionSignature).to.be.a('string').and.not.empty; });"
+              "pm.test('returns an unsigned Phantom transaction', () => { if (!body.alreadyRegistered) pm.expect(body.transactionBase58).to.be.a('string').and.not.empty; });"
             ]
           }
         }
       ]
+    },
+    {
+      "name": "Confirm Snapshot Registration from Phantom",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"signature\": \"{{transactionSignature}}\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register/confirm",
+        "description": "After Phantom signs and sends the transaction, put its signature in transactionSignature and send this request. The API verifies the finalized Devnet transaction before storing it."
+      }
     },
     {
       "name": "Get Snapshot Details",

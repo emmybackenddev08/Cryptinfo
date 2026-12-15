@@ -4,7 +4,8 @@ import {
   createCommentary,
   getCommentary,
   listCommentary,
-  registerCommentary,
+  prepareCommentaryRegistration,
+  confirmCommentaryRegistration,
   verifyCommentary,
 } from '../controllers/mediaCommentaryController.js';
 import mediaEditorAuth from '../middleware/mediaEditorAuthMiddleware.js';
@@ -16,7 +17,8 @@ router.get('/solana', getSolanaMediaController);
 router.get('/commentary', listCommentary);
 router.post('/commentary', mediaEditorAuth, createCommentary);
 router.get('/commentary/:id', getCommentary);
-router.post('/commentary/:id/register', snapshotRateLimit, registerCommentary);
+router.post('/commentary/:id/register/prepare', snapshotRateLimit, prepareCommentaryRegistration);
+router.post('/commentary/:id/register/confirm', snapshotRateLimit, confirmCommentaryRegistration);
 router.post('/commentary/:id/verify', snapshotRateLimit, verifyCommentary);
 
 export default router;

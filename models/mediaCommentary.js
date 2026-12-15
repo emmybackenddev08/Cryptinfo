@@ -35,6 +35,7 @@ const mediaCommentarySchema = new Schema({
   fingerprint: { type: String, required: true, match: /^[a-f0-9]{64}$/ },
   solanaCluster: { type: String, enum: ['devnet'], default: null },
   solanaTransactionSignature: { type: String, default: null },
+  solanaAuthorityAddress: { type: String, default: null },
   solanaSubmittedAt: { type: Date, default: null },
 }, { timestamps: true });
 

@@ -77,9 +77,11 @@ Fill in the required values in `.env`. Keep this file private and out of version
 | `COINGECKO_API_URL` | CoinGecko API base URL. The regular API host serves the existing market endpoints; News and Insights require the Pro host and an Analyst plan or higher. |
 | `COINGECKO_API_KEY` | CoinGecko API key. The API service chooses the Demo or Pro key header from the configured host. |
 | `CORS_ORIGIN` | Comma-separated browser origins allowed to call the API. Defaults to `http://localhost:5173`. |
-| `SOLANA_SECRET_KEY` | JSON array for the server’s Devnet keypair. Keep it on the server; never add it to Postman or the frontend. |
+| `SOLANA_AUTHORITY_ADDRESS` | Public address of the trusted Phantom wallet allowed to register records. This is public, but the matching private key must stay in Phantom. |
 | `SOLANA_RPC_URL` | Solana Devnet RPC URL. Defaults to the public Devnet RPC. |
 | `MEDIA_EDITOR_API_KEY` | Private key required to publish original CryptInfo commentary. It must contain at least 32 bytes. |
+
+Before registering records, switch Phantom to **Devnet**, copy its public wallet address, and set that value as `SOLANA_AUTHORITY_ADDRESS` in local `.env` and the Render service environment. The dashboard must be opened over HTTPS (Render) or localhost for Phantom to inject its provider. Registration prompts Phantom to sign and submit a Devnet transaction. Keep the private key and recovery phrase inside Phantom; CryptInfo only needs the public address. Remove the obsolete `SOLANA_SECRET_KEY` environment variable from Render if one is still configured.
 
 Start the API with:
 
@@ -152,20 +154,22 @@ All routes below are prefixed with `/api`.
 | `GET` | `/media/commentary?limit=10&coinId=solana` | List original CryptInfo commentary. `limit` is 1–50; `coinId` is optional. |
 | `POST` | `/media/commentary` | Publish original commentary. Requires `x-media-editor-key`. |
 | `GET` | `/media/commentary/:id` | Retrieve a commentary item and its fingerprint/registration metadata. |
-| `POST` | `/media/commentary/:id/register` | Submit that commentary fingerprint to Solana Devnet. |
+| `POST` | `/media/commentary/:id/register/prepare` | Prepare an unsigned commentary fingerprint transaction for Phantom. Body: `{ "walletAddress": "..." }`. |
+| `POST` | `/media/commentary/:id/register/confirm` | Confirm a Phantom-submitted commentary transaction on Devnet. Body: `{ "signature": "..." }`. |
 | `POST` | `/media/commentary/:id/verify` | Recompute the submitted commentary fingerprint and check its Devnet Memo transaction. |
 | `POST` | `/snapshots/solana` | Fetch fresh Solana ecosystem market data, save a snapshot, and return its SHA-256 fingerprint. |
 | `GET` | `/snapshots/solana?limit=10` | List recent snapshot metadata. Limit is 1–50. |
 | `GET` | `/snapshots/:id` | Retrieve a complete snapshot, including market data, for inspection or verification. |
 | `POST` | `/snapshots/:id/verify` | Recompute the submitted snapshot fingerprint and check the Devnet Memo transaction. |
-| `POST` | `/snapshots/:id/register` | Submit the snapshot fingerprint to Solana Devnet. |
-| `POST` | `/verification/transaction` | Publicly verify a snapshot by its Devnet transaction signature. Checks the transaction, CryptInfo wallet signer, memo fingerprint, and matching MongoDB snapshot. |
+| `POST` | `/snapshots/:id/register/prepare` | Prepare an unsigned snapshot fingerprint transaction for the configured Phantom wallet. Body: `{ "walletAddress": "..." }`. |
+| `POST` | `/snapshots/:id/register/confirm` | Confirm a Phantom-submitted transaction on Devnet and save its signature. Body: `{ "signature": "..." }`. |
+| `POST` | `/verification/transaction` | Publicly verify a snapshot by its Devnet transaction signature. Checks the transaction, configured Phantom authority, memo fingerprint, and matching MongoDB snapshot. |
 
 Market endpoints accept `currency`, `page`, and `perPage`; `perPage` is limited to 250. Snapshot creation accepts optional `attribution` fields: `creator`, `copyrightNotice`, and `license`. When provided, those fields are included in the fingerprint.
 
 ### Public verification by transaction signature
 
-Send `POST /api/verification/transaction` with `{ "signature": "<Devnet transaction signature>" }`. This endpoint does not require an account. It fetches the finalized Devnet transaction, checks that it succeeded and was signed by CryptInfo's configured Devnet wallet, parses the `cryptinfo:v1:<snapshotId>:<fingerprint>` memo, finds the corresponding MongoDB snapshot, and recomputes its fingerprint.
+Send `POST /api/verification/transaction` with `{ "signature": "<Devnet transaction signature>" }`. This endpoint does not require an account. It fetches the finalized Devnet transaction, checks that it succeeded and was signed by CryptInfo's configured Phantom authority, parses the `cryptinfo:v1:<snapshotId>:<fingerprint>` memo, finds the corresponding MongoDB snapshot, and recomputes its fingerprint.
 
 Responses use `status: "verified"` when the transaction is authentic and the saved snapshot's recomputed fingerprint matches the on-chain fingerprint; `status: "not_verified"` when the transaction, signer, memo, or fingerprint does not match; and `status: "unable_to_verify"` when the transaction or saved snapshot is not currently available. The chain stores the snapshot ID and fingerprint, not the market data itself, so the full integrity comparison requires the matching snapshot to remain available in MongoDB.
 
@@ -210,17 +214,17 @@ The publish request body uses original text and its attribution:
 
 The endpoint requires the title, original content, author name, copyright notice, and licence. Source links must use HTTPS. It accepts up to 10 source links and 20 CoinGecko coin IDs. The `authorName` and `authorRole` are entered by the editor; CryptInfo records that attribution but does not independently check someone’s credentials.
 
-The response includes an SHA-256 fingerprint over the commentary text, author attribution, source links, related assets, copyright, licence, and publication timestamp. Registration is a separate, manual request; it sends a Memo transaction to Devnet using the server wallet. Verification recomputes the fingerprint and asks Devnet for the finalized transaction. If it has not finalized yet, retry later. Devnet is a development network; the registration endpoint is configured for Devnet only.
+The response includes an SHA-256 fingerprint over the commentary text, author attribution, source links, related assets, copyright, licence, and publication timestamp. Registration is a separate, manual flow: the API prepares an unsigned Memo transaction, Phantom signs and submits it, then the API verifies the finalized Devnet transaction before saving its signature. If it has not finalized yet, retry confirmation later. Devnet is a development network; registration is configured for Devnet only.
 
 ## Snapshots and verification
 
 Snapshot creation fetches fresh CoinGecko data (it bypasses the short-lived cache), records the source and retrieval timestamp, stores the full market records in MongoDB, and computes a SHA-256 fingerprint. The fingerprint uses a stable key order so the same data produces the same hash.
 
-To verify a snapshot, send `GET /api/snapshots/:id` to retrieve the saved payload, then send that payload as `snapshotData` to `POST /api/snapshots/:id/verify`. The endpoint recomputes SHA-256, compares the result with the saved fingerprint, and checks that the registered Devnet transaction succeeded and contains the expected Memo text. It returns the stored Explorer link and chain-check result.
+To register a snapshot, connect the configured Phantom wallet on Devnet. CryptInfo prepares an unsigned Memo transaction containing the snapshot ID and fingerprint; Phantom shows the transaction and asks the wallet owner to approve it. CryptInfo then reads the finalized transaction, checks the signer and Memo against MongoDB, and saves the transaction signature. To verify a snapshot, send `GET /api/snapshots/:id` to retrieve the saved payload, then send that payload as `snapshotData` to `POST /api/snapshots/:id/verify`. The endpoint recomputes SHA-256, compares the result with the saved fingerprint, and checks the finalized Devnet Memo transaction.
 
 For commentary, the Postman collection includes **Get Commentary Details**, which prepares the payload for **Verify Analyst Commentary**. The registration request is manual because it submits a blockchain transaction.
 
-A matching fingerprint shows that the submitted content matches the content recorded by CryptInfo. Blockchain registration gives evidence that a particular fingerprint was submitted and when the transaction was finalized. Neither the fingerprint nor the transaction proves that the original market data or written analysis is accurate, verifies an author’s qualifications, or prevents copying.
+A matching fingerprint shows that the submitted content matches the content recorded by CryptInfo. Blockchain registration gives evidence that a particular fingerprint was submitted by the configured Phantom authority and when the transaction was finalized. Neither the fingerprint nor the transaction proves that the original market data or written analysis is accurate, verifies an author’s qualifications, or prevents copying.
 
 ## Postman and local tests
 
@@ -231,7 +235,7 @@ Suggested media flow:
 1. Run **Get Solana Media Feed**. Check each section’s `status`. With the Analyst plan and Pro API URL, News, Guides, and Insights should be available. Without access, those sections explain why they are unavailable while returning other feed content.
 2. To test first-party commentary, edit the demonstration body in **Publish Analyst Commentary (manual)** and send it with the editor key set.
 3. Run **Get Commentary Details** to prepare the integrity-verification payload.
-4. Optionally send **Register Commentary on Solana Devnet (manual)**, then run **Verify Analyst Commentary**. A recently submitted transaction may need time to reach finalized commitment.
+4. For commentary registration, set `phantomWalletAddress`, send **Prepare Commentary Registration for Phantom**, sign and send the returned transaction with Phantom, then send its signature using the matching confirmation endpoint before running **Verify Analyst Commentary**. The dashboard currently provides the complete Phantom flow for market snapshots.
 
 Run local automated checks with:
 
@@ -243,7 +247,7 @@ The test suite covers HTTP health/security headers, route validation, cache beha
 
 ## Security, caching, and limits
 
-- `.env` is private. Keep CoinGecko keys, `MEDIA_EDITOR_API_KEY`, `ATLAS_URI`, and `SOLANA_SECRET_KEY` out of GitHub and Postman collection exports.
+- `.env` is private. Keep CoinGecko keys, `MEDIA_EDITOR_API_KEY`, and `ATLAS_URI` out of GitHub and Postman collection exports. `SOLANA_AUTHORITY_ADDRESS` is a public address; its private key stays in Phantom and is never sent to CryptInfo.
 - CoinGecko market/token responses are cached in memory for up to 60 seconds. Fresh snapshot creation bypasses this cache so the retrieval timestamp matches that snapshot’s upstream request.
 - The API-wide rate limit is 100 requests per 15 minutes per client. Snapshot and commentary registration/verification share a 10-per-hour limit.
 - Request bodies are limited to 1 MB. Helmet adds common security headers, CORS uses the configured origin list, and errors avoid returning internal stack traces or API credentials.

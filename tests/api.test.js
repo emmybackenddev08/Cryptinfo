@@ -38,7 +38,22 @@ test('dashboard and its browser assets are served from the project root', async 
   assert.equal(scriptResponse.status, 200);
   assert.match(script, /api\/snapshots\/solana/);
   assert.match(page, /transaction-verification-form/);
+  assert.match(page, /connect-phantom/);
+  assert.match(script, /signAndSendTransaction/);
+  assert.match(script, /register\/prepare/);
   assert.equal(styleResponse.status, 200);
+});
+
+test('Phantom registration rejects an invalid wallet address before database access', async () => {
+  const response = await fetch(`${baseUrl}/api/snapshots/0123456789abcdef01234567/register/prepare`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ walletAddress: 'invalid' }),
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 400);
+  assert.match(body.error, /walletAddress/);
 });
 
 test('public transaction verification rejects malformed signatures before RPC lookup', async () => {

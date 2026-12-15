@@ -1,84 +1,94 @@
 import {
-  createClient,
-  createKeyPairSignerFromBytes,
+  address,
+  appendTransactionMessageInstruction,
+  compileTransaction,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
 } from '@solana/kit';
 import { getAddMemoInstruction, MEMO_PROGRAM_ADDRESS } from '@solana-program/memo';
-import { solanaDevnetRpc } from '@solana/kit-plugin-rpc';
-import { signer as addSigner } from '@solana/kit-plugin-signer';
 
-let devnetClientPromise;
-let devnetSignerPromise;
-
-function createSolanaError(message, status) {
+function createSolanaError(message, status = 503) {
   const error = new Error(message);
   error.status = status;
   error.publicMessage = message;
   return error;
 }
 
-function getDevnetRpcPlugin() {
-  const rpcUrl = getDevnetRpcUrl();
-
-  return solanaDevnetRpc({ rpcUrl });
-}
-
 function getDevnetRpcUrl() {
   const rpcUrl = process.env.SOLANA_RPC_URL;
-  let hostname;
+  let parsedUrl;
 
   try {
-    hostname = new URL(rpcUrl).hostname.toLowerCase();
+    parsedUrl = new URL(rpcUrl);
   } catch {
-    throw createSolanaError('SOLANA_RPC_URL must be a valid Devnet RPC URL.', 503);
+    throw createSolanaError('SOLANA_RPC_URL must be a valid Devnet RPC URL.');
   }
 
+  const hostname = parsedUrl.hostname.toLowerCase();
   const isLocalValidator = hostname === 'localhost' || hostname === '127.0.0.1';
   const isDevnetEndpoint = hostname.split('.').includes('devnet');
-
-  if (!isLocalValidator && !isDevnetEndpoint) {
-    throw createSolanaError('SOLANA_RPC_URL must point to Devnet or a local validator.', 503);
+  if (
+    !['https:', 'http:'].includes(parsedUrl.protocol)
+    || (!isLocalValidator && !isDevnetEndpoint)
+    || (parsedUrl.protocol === 'http:' && !isLocalValidator)
+  ) {
+    throw createSolanaError('SOLANA_RPC_URL must point to HTTPS Devnet or a local validator.');
   }
 
   return rpcUrl;
 }
 
-function getDevnetSigner() {
-  if (!process.env.SOLANA_SECRET_KEY) {
-    throw createSolanaError('SOLANA_SECRET_KEY is not configured.', 503);
+function getExpectedAuthorityAddress() {
+  const authorityAddress = process.env.SOLANA_AUTHORITY_ADDRESS?.trim();
+  if (!authorityAddress) {
+    throw createSolanaError('SOLANA_AUTHORITY_ADDRESS is not configured.');
+  }
+  try {
+    address(authorityAddress);
+  } catch {
+    throw createSolanaError('SOLANA_AUTHORITY_ADDRESS must be a valid Solana public address.');
+  }
+  return authorityAddress;
+}
+
+function encodeBase58(bytes) {
+  let number = BigInt(`0x${Buffer.from(bytes).toString('hex') || '0'}`);
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let encoded = '';
+
+  while (number > 0n) {
+    const remainder = Number(number % 58n);
+    encoded = alphabet[remainder] + encoded;
+    number /= 58n;
   }
 
-  if (!devnetSignerPromise) {
-    devnetSignerPromise = (async () => {
-      let secretKey;
-      try {
-        secretKey = JSON.parse(process.env.SOLANA_SECRET_KEY);
-      } catch {
-        throw createSolanaError(
-          'SOLANA_SECRET_KEY must be a JSON array from a Devnet keypair.',
-          503
-        );
-      }
-
-      if (
-        !Array.isArray(secretKey)
-        || secretKey.length !== 64
-        || secretKey.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)
-      ) {
-        throw createSolanaError(
-          'SOLANA_SECRET_KEY must be a JSON array containing 64 byte values.',
-          503
-        );
-      }
-
-      try {
-        return await createKeyPairSignerFromBytes(new Uint8Array(secretKey));
-      } catch {
-        throw createSolanaError('Could not initialize the Devnet signer.', 503);
-      }
-    })();
+  for (const byte of bytes) {
+    if (byte !== 0) break;
+    encoded = `1${encoded}`;
   }
 
-  return devnetSignerPromise;
+  return encoded || '1';
+}
+
+async function callDevnetRpc(method, params) {
+  const rpcUrl = getDevnetRpcUrl();
+  try {
+    const response = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: `cryptinfo-${method}`, method, params }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error('Devnet RPC returned an unsuccessful response.');
+    const payload = await response.json();
+    if (payload.error) throw new Error('Devnet RPC returned an error.');
+    return payload.result;
+  } catch {
+    throw createSolanaError('Could not communicate with Solana Devnet. Check the RPC URL and try again.');
+  }
 }
 
 function decodeBase58(value) {
@@ -114,144 +124,133 @@ function getMemoText(instruction) {
 }
 
 async function getFingerprintRegistrationFromDevnet(signature) {
-  const rpcUrl = getDevnetRpcUrl();
-  const authorityAddress = (await getDevnetSigner()).address;
+  const authorityAddress = getExpectedAuthorityAddress();
+  const transaction = await callDevnetRpc('getTransaction', [signature, {
+    commitment: 'finalized',
+    encoding: 'jsonParsed',
+    maxSupportedTransactionVersion: 0,
+  }]);
 
-  try {
-    const response = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 'cryptinfo-verification',
-        method: 'getTransaction',
-        params: [signature, {
-          commitment: 'finalized',
-          encoding: 'jsonParsed',
-          maxSupportedTransactionVersion: 0,
-        }],
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-
-    if (!response.ok) throw new Error('Devnet RPC returned an unsuccessful response.');
-    const payload = await response.json();
-    if (payload.error) throw new Error('Devnet RPC could not read the transaction.');
-
-    const transaction = payload.result;
-    if (!transaction) {
-      return {
-        transactionFound: false,
-        transactionSucceeded: false,
-        snapshotId: null,
-        fingerprint: null,
-        authorityMatches: false,
-        authorityAddress,
-        slot: null,
-        blockTime: null,
-      };
-    }
-
-    const instructions = transaction.transaction?.message?.instructions ?? [];
-    const accountKeys = transaction.transaction?.message?.accountKeys ?? [];
-    const signerAddresses = accountKeys
-      .filter((account) => account && typeof account === 'object' && account.signer === true)
-      .map((account) => account.pubkey);
-    const memo = instructions
-      .map(getMemoText)
-      .filter((value) => typeof value === 'string')
-      .map((value) => ({
-        text: value,
-        match: value.match(/^cryptinfo:v1:([a-f\d]{24}):([a-f\d]{64})$/i),
-      }))
-      .find((value) => value.match);
-
+  if (!transaction) {
     return {
-      transactionFound: true,
-      transactionSucceeded: transaction.meta?.err === null,
-      snapshotId: memo?.match?.[1] ?? null,
-      fingerprint: memo?.match?.[2] ?? null,
-      memoText: memo?.text ?? null,
-      authorityMatches: signerAddresses.includes(authorityAddress),
+      transactionFound: false,
+      transactionSucceeded: false,
+      snapshotId: null,
+      fingerprint: null,
+      authorityMatches: false,
       authorityAddress,
-      slot: transaction.slot ?? null,
-      blockTime: transaction.blockTime ?? null,
+      slot: null,
+      blockTime: null,
     };
-  } catch {
-    throw createSolanaError(
-      'Could not verify the transaction on Solana Devnet. Try again later.',
-      503
-    );
-  }
-}
-
-async function getDevnetClient() {
-  if (!devnetClientPromise) {
-    devnetClientPromise = (async () => {
-      try {
-        const keypairSigner = await getDevnetSigner();
-
-        return await createClient()
-          .use(addSigner(keypairSigner))
-          .use(getDevnetRpcPlugin());
-      } catch (error) {
-        if (error.publicMessage) {
-          throw error;
-        }
-
-        throw createSolanaError('Could not initialize the Devnet signer.', 503);
-      }
-    })();
   }
 
-  return devnetClientPromise;
+  const instructions = transaction.transaction?.message?.instructions ?? [];
+  const accountKeys = transaction.transaction?.message?.accountKeys ?? [];
+  const signerAddresses = accountKeys
+    .filter((account) => account && typeof account === 'object' && account.signer === true)
+    .map((account) => account.pubkey);
+  const memo = instructions
+    .map(getMemoText)
+    .filter((value) => typeof value === 'string')
+    .map((value) => ({
+      text: value,
+      match: value.match(/^cryptinfo:v1:((?:commentary-)?[a-f\d]{24}):([a-f\d]{64})$/i),
+    }))
+    .find((value) => value.match);
+
+  return {
+    transactionFound: true,
+    transactionSucceeded: transaction.meta?.err === null,
+    snapshotId: memo?.match?.[1] ?? null,
+    fingerprint: memo?.match?.[2] ?? null,
+    memoText: memo?.text ?? null,
+    authorityMatches: signerAddresses.includes(authorityAddress),
+    authorityAddress,
+    slot: transaction.slot ?? null,
+    blockTime: transaction.blockTime ?? null,
+  };
 }
 
-async function registerFingerprintOnDevnet({ snapshotId, fingerprint }) {
-  const client = await getDevnetClient();
+async function prepareFingerprintRegistration({ snapshotId, fingerprint, walletAddress }) {
+  const authorityAddress = getExpectedAuthorityAddress();
+  if (walletAddress !== authorityAddress) {
+    throw createSolanaError('Connect the configured CryptInfo Phantom Devnet wallet before registering.', 403);
+  }
 
+  let latestBlockhash;
   try {
-    const memo = `cryptinfo:v1:${snapshotId}:${fingerprint}`;
-    const result = await client.sendTransaction([
-      getAddMemoInstruction({ memo }),
-    ]);
-
-    return result.context.signature.toString();
-  } catch {
-    throw createSolanaError(
-      'Could not submit the fingerprint to Solana Devnet. Check the Devnet SOL balance and RPC availability.',
-      502
-    );
+    latestBlockhash = await callDevnetRpc('getLatestBlockhash', [{ commitment: 'finalized' }]);
+  } catch (error) {
+    throw error;
   }
+
+  const memo = `cryptinfo:v1:${snapshotId}:${fingerprint}`;
+  const transactionMessage = pipe(
+    createTransactionMessage({ version: 'legacy' }),
+    (message) => setTransactionMessageFeePayer(address(authorityAddress), message),
+    (message) => setTransactionMessageLifetimeUsingBlockhash({
+      blockhash: address(latestBlockhash.value.blockhash),
+      lastValidBlockHeight: BigInt(latestBlockhash.value.lastValidBlockHeight),
+    }, message),
+    (message) => appendTransactionMessageInstruction(getAddMemoInstruction({ memo }), message),
+  );
+  const unsignedTransaction = compileTransaction(transactionMessage);
+  const wireBytes = Buffer.from(getBase64EncodedWireTransaction(unsignedTransaction), 'base64');
+
+  return {
+    snapshotId,
+    fingerprint,
+    authorityAddress,
+    transactionBase58: encodeBase58(wireBytes),
+    lastValidBlockHeight: latestBlockhash.value.lastValidBlockHeight,
+  };
+}
+
+async function confirmFingerprintRegistration({ signature, snapshotId, fingerprint }) {
+  const registration = await getFingerprintRegistrationFromDevnet(signature);
+
+  if (!registration.transactionFound) {
+    throw createSolanaError('Devnet has not finalized this transaction yet. Wait briefly, then confirm again.', 409);
+  }
+  if (!registration.transactionSucceeded) {
+    throw createSolanaError('The Phantom transaction failed on Devnet.', 400);
+  }
+  if (!registration.authorityMatches) {
+    throw createSolanaError('The transaction was not signed by CryptInfo’s configured Phantom wallet.', 403);
+  }
+  if (registration.snapshotId !== snapshotId || registration.fingerprint !== fingerprint) {
+    throw createSolanaError('The finalized transaction memo does not match this saved record.', 400);
+  }
+
+  return registration;
 }
 
 async function verifyFingerprintOnDevnet({ snapshotId, fingerprint, signature }) {
   const transaction = await getFingerprintRegistrationFromDevnet(signature);
   const memoMatches = transaction.snapshotId === snapshotId
     && transaction.fingerprint === fingerprint;
-  const authorityMatches = transaction.authorityMatches;
-
   return {
     transactionFound: transaction.transactionFound,
     transactionSucceeded: transaction.transactionSucceeded,
     memoMatches,
-    authorityMatches,
+    authorityMatches: transaction.authorityMatches,
     authorityAddress: transaction.authorityAddress,
     slot: transaction.slot,
     status: !transaction.transactionFound
       ? 'pending_or_not_found'
       : !transaction.transactionSucceeded
         ? 'failed'
-        : !authorityMatches
+        : !transaction.authorityMatches
           ? 'authority_mismatch'
-        : memoMatches
-          ? 'verified'
-          : 'memo_mismatch',
+          : memoMatches
+            ? 'verified'
+            : 'memo_mismatch',
   };
 }
 
 export {
   getFingerprintRegistrationFromDevnet,
-  registerFingerprintOnDevnet,
+  prepareFingerprintRegistration,
+  confirmFingerprintRegistration,
   verifyFingerprintOnDevnet,
 };

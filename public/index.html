@@ -177,10 +177,12 @@
               </div>
 
               <div class="proof-actions">
-                <button class="button button-outline" id="register-snapshot" type="button" disabled>Register on Devnet <span>↗</span></button>
+                <button class="button button-outline" id="connect-phantom" type="button">Connect Phantom</button>
+                <button class="button button-primary" id="register-snapshot" type="button" disabled>Register with Phantom <span>↗</span></button>
                 <button class="button button-quiet" id="verify-snapshot" type="button" disabled>Verify record <span>→</span></button>
               </div>
-              <p class="devnet-note"><span class="note-check">i</span> Registration manually submits a Devnet transaction from the server wallet. It does not use mainnet funds.</p>
+              <p class="wallet-status" id="phantom-wallet-status" role="status">Connect the CryptInfo Phantom wallet on Devnet to register a snapshot.</p>
+              <p class="devnet-note"><span class="note-check">i</span> Phantom will show the transaction and ask you to approve it. Confirm Phantom is set to Devnet before signing.</p>
               <div class="action-result" id="action-result" role="status" aria-live="polite" hidden></div>
             </article>
           </section>
