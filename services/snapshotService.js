@@ -84,19 +84,32 @@ async function verifySolanaSnapshot(snapshotId, submittedSnapshot) {
     && snapshot.solanaSubmissionStatus === 'submitted'
     && snapshot.solanaTransactionSignature
   );
-  const chainVerification = hasRegistrationRecord
-    ? await verifyFingerprintOnDevnet({
-        snapshotId: snapshot._id.toString(),
-        fingerprint: snapshot.fingerprint,
-        signature: snapshot.solanaTransactionSignature,
-      })
-    : {
+  let chainVerification = {
         transactionFound: false,
         transactionSucceeded: false,
         memoMatches: false,
         slot: null,
         status: 'not_registered',
       };
+  if (hasRegistrationRecord) {
+    try {
+      chainVerification = await verifyFingerprintOnDevnet({
+        snapshotId: snapshot._id.toString(),
+        fingerprint: snapshot.fingerprint,
+        signature: snapshot.solanaTransactionSignature,
+      });
+    } catch (error) {
+      if (error.status !== 503) throw error;
+      chainVerification = {
+        transactionFound: false,
+        transactionSucceeded: false,
+        memoMatches: false,
+        slot: null,
+        status: 'unable_to_verify',
+        message: error.publicMessage || 'Solana Devnet is temporarily unavailable.',
+      };
+    }
+  }
   const registered = hasRegistrationRecord && chainVerification.status === 'verified';
 
   return {

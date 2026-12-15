@@ -24,6 +24,7 @@
         <nav class="side-nav">
           <a class="nav-link active" href="#overview"><span class="nav-icon">◫</span>Overview</a>
           <a class="nav-link" href="#markets"><span class="nav-icon">⌁</span>Markets</a>
+          <a class="nav-link" href="#analytics"><span class="nav-icon">◒</span>Analytics</a>
           <a class="nav-link" href="#media"><span class="nav-icon">▤</span>Research & media</a>
           <a class="nav-link" href="#verification"><span class="nav-icon">◈</span>Verification</a>
         </nav>
@@ -52,7 +53,7 @@
         <div class="content-wrap">
           <section class="page-heading" id="overview">
             <div>
-              <div class="eyebrow"><span class="eyebrow-line"></span>MARKET INTELLIGENCE <span class="eyebrow-dot">·</span> SOLANA</div>
+              <div class="eyebrow"><span class="eyebrow-line"></span>MARKET INTELLIGENCE <span class="eyebrow-dot">·</span> <span id="market-network-label">SOLANA</span></div>
               <h1>See the market.<br><span>Check the source.</span></h1>
               <p class="heading-copy">A clearer view of the Solana ecosystem, with data provenance built in.</p>
             </div>
@@ -69,17 +70,17 @@
             <article class="metric-card metric-card-primary">
               <div class="metric-top"><span>Tracked assets</span><span class="metric-icon">◎</span></div>
               <div class="metric-value" id="asset-count">—</div>
-              <div class="metric-caption">Solana ecosystem · first page</div>
+              <div class="metric-caption" id="asset-count-caption">Solana ecosystem · first page</div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>Market capitalization</span><span class="metric-icon">◌</span></div>
               <div class="metric-value" id="total-market-cap">—</div>
-              <div class="metric-caption">Combined tracked assets</div>
+              <div class="metric-caption" id="market-cap-caption">Combined tracked assets</div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>24h trading volume</span><span class="metric-icon">↗</span></div>
               <div class="metric-value" id="total-volume">—</div>
-              <div class="metric-caption">Across tracked assets</div>
+              <div class="metric-caption" id="market-volume-caption">Across tracked assets</div>
             </article>
             <article class="metric-card">
               <div class="metric-top"><span>Average 24h change</span><span class="metric-icon">±</span></div>
@@ -92,7 +93,7 @@
             <article class="panel market-panel">
               <div class="panel-heading">
                 <div><div class="section-kicker">LIVE MARKET</div><h2>Solana ecosystem</h2></div>
-                <div class="panel-heading-right"><span class="source-tag"><i></i>CoinGecko</span><span class="panel-period">USD <span>⌄</span></span></div>
+                <div class="panel-heading-right"><span class="source-tag"><i></i>CoinGecko</span><label class="sr-only" for="market-scope">Market scope</label><select class="market-scope" id="market-scope"><option value="solana">Solana ecosystem</option><option value="global">Global markets</option></select></div>
               </div>
               <div class="table-scroll">
                 <table class="market-table">
@@ -114,6 +115,14 @@
               <div class="footprint-legend"><span><i class="legend-dot legend-purple"></i>Top assets by market cap</span><span>USD</span></div>
               <div class="breadth-note"><span class="note-check">✓</span><span>Values reflect the displayed page, not the entire Solana ecosystem.</span></div>
             </article>
+          </section>
+
+          <section class="panel analytics-panel" id="analytics" aria-labelledby="analytics-heading">
+            <div class="panel-heading">
+              <div><div class="section-kicker">SAVED DATA ANALYTICS</div><h2 id="analytics-heading">Snapshot trends</h2></div>
+              <button class="text-button" id="refresh-analytics" type="button">Refresh analytics ↻</button>
+            </div>
+            <div id="analytics-content" class="analytics-content"><div class="empty-state compact">Create a snapshot to start comparing saved market records.</div></div>
           </section>
 
           <section class="dashboard-grid media-grid" id="media">
@@ -143,6 +152,34 @@
                 <div id="provider-insight" class="provider-insight"><div class="empty-state compact">Loading provider insights…</div></div>
               </div>
               <div class="commentary-footnote">Provider insights are labeled separately; they do not include a named analyst byline.</div>
+              <details class="editor-tools">
+                <summary>Publish CryptInfo commentary</summary>
+                <form id="commentary-publish-form" class="editor-form">
+                  <label class="field-label" for="editor-api-key">Editor API key</label>
+                  <input id="editor-api-key" type="password" autocomplete="off" required placeholder="Enter the editor key for this submission">
+                  <p class="field-hint">The key is sent to the API for this request and is not saved by this page.</p>
+                  <label class="field-label" for="commentary-title">Title</label>
+                  <input id="commentary-title" maxlength="200" required>
+                  <label class="field-label" for="commentary-content">Commentary</label>
+                  <textarea id="commentary-content" maxlength="15000" rows="5" required></textarea>
+                  <div class="editor-two-column">
+                    <div><label class="field-label" for="commentary-author">Author name</label><input id="commentary-author" maxlength="120" required></div>
+                    <div><label class="field-label" for="commentary-role">Role (optional)</label><input id="commentary-role" maxlength="120"></div>
+                  </div>
+                  <div class="editor-two-column">
+                    <div><label class="field-label" for="commentary-source-title">Source title (optional)</label><input id="commentary-source-title" maxlength="160"></div>
+                    <div><label class="field-label" for="commentary-source-url">Source HTTPS URL (optional)</label><input id="commentary-source-url" type="url" maxlength="2000" placeholder="https://…"></div>
+                  </div>
+                  <label class="field-label" for="commentary-coins">Related CoinGecko IDs</label>
+                  <input id="commentary-coins" value="solana" placeholder="solana, raydium">
+                  <div class="editor-two-column">
+                    <div><label class="field-label" for="commentary-copyright">Copyright notice</label><input id="commentary-copyright" maxlength="300" required></div>
+                    <div><label class="field-label" for="commentary-license">License</label><input id="commentary-license" maxlength="120" value="All rights reserved" required></div>
+                  </div>
+                  <button class="button button-primary" id="publish-commentary" type="submit">Publish commentary</button>
+                  <div class="editor-result" id="commentary-editor-result" role="status" aria-live="polite" hidden></div>
+                </form>
+              </details>
             </article>
           </section>
 
@@ -220,5 +257,9 @@
         </div>
       </main>
     </div>
+    <dialog class="token-dialog" id="token-detail-dialog" aria-labelledby="token-dialog-title">
+      <div class="token-dialog-heading"><div><div class="section-kicker">COINGECKO TOKEN DATA</div><h2 id="token-dialog-title">Token details</h2></div><button class="icon-button" id="close-token-dialog" type="button" aria-label="Close token details">×</button></div>
+      <div id="token-detail-content" class="token-detail-content"><div class="empty-state">Loading token details…</div></div>
+    </dialog>
   </body>
 </html>

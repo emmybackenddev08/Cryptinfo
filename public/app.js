@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const state = {
-  market: [], media: null, snapshot: null, mediaTab: 'news',
+  market: [], media: null, snapshot: null, mediaTab: 'news', marketScope: 'solana', commentary: [],
   phantomProvider: null, walletAddress: null,
 };
 
@@ -76,7 +76,7 @@ function renderMarket(result) {
   $('#market-rows').innerHTML = records.slice(0, 10).map((coin) => {
     const change = coin.price_change_percentage_24h;
     const symbol = escapeHtml((coin.symbol || '').toUpperCase());
-    return `<tr>
+    return `<tr data-token-id="${escapeHtml(coin.id)}" class="market-row-clickable" tabindex="0">
       <td><div class="asset-cell">${coin.image ? `<img class="coin-image" src="${escapeHtml(safeUrl(coin.image) || '')}" alt="" loading="lazy">` : '<span class="coin-placeholder">◆</span>'}<span><strong>${escapeHtml(coin.name)}</strong><small>${symbol}</small></span></div></td>
       <td>${formatCurrency(coin.current_price)}</td>
       <td class="${change >= 0 ? 'positive' : 'negative'}">${Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}%` : '—'}</td>
@@ -97,7 +97,7 @@ function mediaCard(item, kind = '') {
   const link = safeUrl(item.url);
   const attribution = [item.author?.name || item.author, item.publisher].filter(Boolean).join(' · ');
   const linkOpen = link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || 'Untitled')}</a>` : escapeHtml(item.title || 'Untitled');
-  return `<article class="media-item ${kind}"><div class="media-item-meta"><span>${escapeHtml(item.type || 'article')}</span><time>${escapeHtml(formatDate(item.publishedAt))}</time></div><h3>${linkOpen}</h3>${item.summary ? `<p>${escapeHtml(item.summary)}</p>` : ''}<div class="media-byline">${escapeHtml(attribution || 'Source attribution unavailable')}</div>${item.fingerprint ? `<div class="fingerprint-short">SHA-256 · ${escapeHtml(item.fingerprint.slice(0, 18))}…</div>` : ''}</article>`;
+  return `<article class="media-item ${kind}"><div class="media-item-meta"><span>${escapeHtml(item.type || 'article')}</span><time>${escapeHtml(formatDate(item.publishedAt))}</time></div><h3>${linkOpen}</h3>${(item.content || item.summary) ? `<p>${escapeHtml(item.content || item.summary)}</p>` : ''}<div class="media-byline">${escapeHtml(attribution || 'Source attribution unavailable')}</div>${item.copyrightNotice ? `<small>${escapeHtml(item.copyrightNotice)} · ${escapeHtml(item.license || '')}</small>` : ''}${item.fingerprint ? `<div class="fingerprint-short">SHA-256 · ${escapeHtml(item.fingerprint.slice(0, 18))}…</div>` : ''}</article>`;
 }
 
 function getMediaItems(tab = state.mediaTab) {
@@ -117,9 +117,111 @@ function renderMedia() {
   $('#article-count').textContent = (media.articles?.items || []).length;
   $('#insight-count').textContent = insights.length;
   $('#media-list').innerHTML = getMediaItems().map((item) => mediaCard(item)).join('') || `<div class="empty-state">${escapeHtml(media[state.mediaTab === 'articles' ? 'articles' : 'news']?.error || 'No items are available in this section.')}</div>`;
-  $('#commentary-list').innerHTML = commentary.map((item) => mediaCard(item, 'commentary-item')).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
+  $('#commentary-list').innerHTML = commentary.map((item) => `${mediaCard(item, 'commentary-item')}${item.author?.role ? `<div class="media-byline">${escapeHtml(item.author.role)}</div>` : ''}${(item.sourceLinks || []).map((source) => { const url = safeUrl(source.url); return url ? `<a class="commentary-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Source: ${escapeHtml(source.title)} ↗</a>` : ''; }).join('')}${item.license ? `<small class="commentary-license">${escapeHtml(item.copyrightNotice || '')} · ${escapeHtml(item.license)}</small>` : ''}<div class="commentary-actions"><button type="button" data-commentary-action="verify" data-commentary-id="${escapeHtml(item.id)}">Verify fingerprint</button><button type="button" data-commentary-action="register" data-commentary-id="${escapeHtml(item.id)}">${item.solanaRegistration ? 'View registration' : 'Register with Phantom'}</button></div><div class="commentary-action-result" data-commentary-result="${escapeHtml(item.id)}" role="status"></div>`).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
   const insight = insights[0];
   $('#provider-insight').innerHTML = insight ? mediaCard(insight, 'provider-item') : '<div class="empty-state compact">No provider insight is available right now.</div>';
+}
+
+function renderAnalytics(result) {
+  const summary = result.summary;
+  if (!summary) {
+    $('#analytics-content').innerHTML = `<div class="empty-state compact">${escapeHtml(result.snapshotCount ? 'No snapshot data is available.' : 'Create a snapshot to start comparing saved market records.')}</div>`;
+    return;
+  }
+  const change = result.changeSincePrevious?.totalMarketCapPercent;
+  const movers = [...(summary.topGainers || []), ...(summary.topLosers || [])];
+  $('#analytics-content').innerHTML = `<div class="analytics-metrics">
+    <article><span>Saved snapshots</span><strong>${numberFormat.format(result.snapshotCount)}</strong></article>
+    <article><span>Latest snapshot cap</span><strong>${formatCurrency(summary.totalMarketCap, true)}</strong></article>
+    <article><span>24h volume at capture</span><strong>${formatCurrency(summary.totalVolume24h, true)}</strong></article>
+    <article><span>Average token change</span><strong>${Number.isFinite(summary.averagePriceChange24h) ? `${summary.averagePriceChange24h >= 0 ? '+' : ''}${summary.averagePriceChange24h.toFixed(2)}%` : '—'}</strong></article>
+    <article><span>Market cap vs previous</span><strong>${Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}%` : 'Need 2 snapshots'}</strong></article>
+  </div><div class="analytics-period">Latest: ${escapeHtml(formatDate(result.latestSnapshot?.retrievedAt))}${result.previousSnapshot ? ` · Previous: ${escapeHtml(formatDate(result.previousSnapshot.retrievedAt))}` : ''} · ${escapeHtml(summary.tokenCount)} assets · ${escapeHtml(result.currency?.toUpperCase() || 'USD')}</div>
+  <div class="analytics-movers"><strong>Largest movers in latest saved snapshot</strong><div>${movers.map((coin) => `<span class="${coin.change24h >= 0 ? 'positive' : 'negative'}">${escapeHtml(coin.symbol?.toUpperCase() || coin.name)} ${coin.change24h >= 0 ? '+' : ''}${coin.change24h.toFixed(2)}%</span>`).join('') || '<small>No 24h change data in this snapshot.</small>'}</div></div>`;
+}
+
+async function refreshAnalytics() {
+  $('#analytics-content').innerHTML = '<div class="empty-state compact">Loading saved snapshot analytics…</div>';
+  try { renderAnalytics(await request('/api/analytics/solana?currency=usd&page=1&perPage=25')); }
+  catch (error) { $('#analytics-content').innerHTML = `<div class="empty-state compact">Could not load snapshot analytics: ${escapeHtml(error.message)}</div>`; }
+}
+
+async function loadTokenDetails(id) {
+  const dialog = $('#token-detail-dialog');
+  const content = $('#token-detail-content');
+  $('#token-dialog-title').textContent = 'Token details';
+  content.innerHTML = '<div class="empty-state">Loading token details…</div>';
+  dialog.showModal();
+  try {
+    const result = await request(`/api/tokens/${encodeURIComponent(id)}?currency=usd`);
+    const coin = result.data;
+    $('#token-dialog-title').textContent = `${coin.name} (${coin.symbol?.toUpperCase() || ''})`;
+    const homepage = safeUrl(coin.homepage);
+    const explorers = (coin.blockchainExplorers || []).map(safeUrl).filter(Boolean);
+    content.innerHTML = `<p class="token-source">Source: ${escapeHtml(result.source)} · Retrieved ${escapeHtml(formatDate(result.retrievedAt))}</p>
+      <div class="token-detail-grid"><article><span>Price</span><strong>${formatCurrency(coin.currentPrice)}</strong></article><article><span>Market cap</span><strong>${formatCurrency(coin.marketCap, true)}</strong></article><article><span>24h volume</span><strong>${formatCurrency(coin.totalVolume24h, true)}</strong></article><article><span>24h change</span><strong class="${coin.priceChange24h >= 0 ? 'positive' : 'negative'}">${Number.isFinite(coin.priceChange24h) ? `${coin.priceChange24h >= 0 ? '+' : ''}${coin.priceChange24h.toFixed(2)}%` : '—'}</strong></article><article><span>Market cap rank</span><strong>${coin.marketCapRank ?? '—'}</strong></article><article><span>All-time high / low</span><strong>${formatCurrency(coin.allTimeHigh)} / ${formatCurrency(coin.allTimeLow)}</strong></article></div>
+      ${coin.description ? `<p class="token-description">${escapeHtml(coin.description)}</p>` : ''}<div class="token-links">${homepage ? `<a href="${escapeHtml(homepage)}" target="_blank" rel="noopener noreferrer">Project website ↗</a>` : ''}${explorers.map((url, index) => `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Explorer ${index + 1} ↗</a>`).join('')}</div>`;
+  } catch (error) { content.innerHTML = `<div class="empty-state">Could not load token details: ${escapeHtml(error.message)}</div>`; }
+}
+
+async function refreshCommentary() {
+  try {
+    const result = await request('/api/media/commentary?limit=10&coinId=solana');
+    state.commentary = result.data || [];
+    if (state.media) renderMedia();
+    else $('#commentary-list').innerHTML = state.commentary.map((item) => mediaCard(item, 'commentary-item')).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
+  } catch (error) { $('#commentary-list').innerHTML = `<div class="empty-state compact">Could not load commentary: ${escapeHtml(error.message)}</div>`; }
+}
+
+async function verifyCommentary(id) {
+  const target = document.querySelector(`[data-commentary-result="${CSS.escape(id)}"]`);
+  if (!target) return;
+  target.textContent = 'Checking commentary fingerprint and Devnet registration…';
+  try {
+    const item = await request(`/api/media/commentary/${encodeURIComponent(id)}`);
+    const data = {
+      title: item.title, content: item.content, authorName: item.author?.name,
+      authorRole: item.author?.role || undefined, sourceLinks: item.sourceLinks || [],
+      relatedCoinIds: item.relatedCoinIds || [], copyrightNotice: item.copyrightNotice,
+      license: item.license, publishedAt: item.publishedAt,
+    };
+    const result = await request(`/api/media/commentary/${encodeURIComponent(id)}/verify`, { method: 'POST', body: JSON.stringify({ commentaryData: data }) });
+    const chainState = result.solanaRegistration?.chainVerification?.status;
+    target.textContent = `${result.fingerprintMatches ? 'Fingerprint matches.' : 'Fingerprint does not match.'} ${result.registered ? 'Devnet record matches.' : chainState ? `Devnet verification status: ${chainState}.` : 'No Devnet registration found.'}`;
+    target.className = result.verified
+      ? 'commentary-action-result success'
+      : result.fingerprintMatches ? 'commentary-action-result' : 'commentary-action-result error';
+  } catch (error) { target.textContent = error.message; target.className = 'commentary-action-result error'; }
+}
+
+async function registerCommentary(id) {
+  const target = document.querySelector(`[data-commentary-result="${CSS.escape(id)}"]`);
+  if (!target) return;
+  try {
+    if (!state.walletAddress || !state.phantomProvider) await connectPhantom();
+    const prepared = await request(`/api/media/commentary/${encodeURIComponent(id)}/register/prepare`, { method: 'POST', body: JSON.stringify({ walletAddress: state.walletAddress }) });
+    if (prepared.alreadyRegistered) {
+      target.innerHTML = `Already registered. <a href="${escapeHtml(safeUrl(prepared.explorerUrl) || '#')}" target="_blank" rel="noopener noreferrer">View Devnet transaction</a>`;
+      return;
+    }
+    target.textContent = 'Review the fingerprint memo transaction in Phantom and approve it.';
+    const sent = await state.phantomProvider.request({ method: 'signAndSendTransaction', params: { message: prepared.transactionBase58 } });
+    const signature = typeof sent === 'string' ? sent : sent?.signature;
+    if (!signature) throw new Error('Phantom did not return a transaction signature.');
+    let result;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      try {
+        result = await request(`/api/media/commentary/${encodeURIComponent(id)}/register/confirm`, { method: 'POST', body: JSON.stringify({ signature }) });
+        break;
+      } catch (error) {
+        if (error.status !== 409 || attempt === 11) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+    target.innerHTML = `Registered on Devnet. <a href="${escapeHtml(safeUrl(result.solanaRegistration?.explorerUrl) || '#')}" target="_blank" rel="noopener noreferrer">View transaction</a>`;
+    target.className = 'commentary-action-result success';
+    await refreshCommentary();
+  } catch (error) { target.textContent = error.message; target.className = 'commentary-action-result error'; }
 }
 
 function renderSnapshot(snapshot) {
@@ -199,11 +301,21 @@ async function refreshHistory() {
 async function loadDashboard() {
   $('#connection-label').textContent = 'Connecting';
   const [marketResult, mediaResult] = await Promise.allSettled([
-    request('/api/markets/solana?currency=usd&page=1&perPage=25'),
+    request(state.marketScope === 'global' ? '/api/markets?currency=usd&page=1&perPage=25' : '/api/markets/solana?currency=usd&page=1&perPage=25'),
     request('/api/media/solana?currency=usd&page=1&perPage=5'),
   ]);
   if (marketResult.status === 'fulfilled') {
     renderMarket(marketResult.value);
+    const globalMarket = state.marketScope === 'global';
+    document.querySelector('.market-panel .panel-heading h2').textContent = globalMarket ? 'Global markets' : 'Solana ecosystem';
+    $('#market-network-label').textContent = globalMarket ? 'GLOBAL' : 'SOLANA';
+    document.querySelector('.breadcrumb strong').textContent = globalMarket ? 'Global markets' : 'Solana intelligence';
+    $('#asset-count-caption').textContent = globalMarket ? 'Global market · first page' : 'Solana ecosystem · first page';
+    $('#market-cap-caption').textContent = globalMarket ? 'Combined assets in this page' : 'Combined tracked assets';
+    $('#market-volume-caption').textContent = globalMarket ? 'Across assets in this page' : 'Across tracked assets';
+    document.querySelector('.breadth-note span:last-child').textContent = globalMarket
+      ? 'Values reflect the displayed global market page, not the entire market.'
+      : 'Values reflect the displayed page, not the entire Solana ecosystem.';
     $('#connection-label').textContent = 'Live data';
   } else {
     $('#connection-label').textContent = 'Market unavailable';
@@ -218,6 +330,7 @@ async function loadDashboard() {
     $('#connection-label').textContent = marketResult.status === 'fulfilled' ? 'Live data · media unavailable' : 'API unavailable';
   }
   await refreshHistory();
+  await Promise.all([refreshAnalytics(), refreshCommentary()]);
 }
 
 document.querySelectorAll('[data-media-tab]').forEach((button) => button.addEventListener('click', () => {
@@ -228,6 +341,71 @@ document.querySelectorAll('[data-media-tab]').forEach((button) => button.addEven
 
 $('#refresh-button').addEventListener('click', loadDashboard);
 $('#refresh-history').addEventListener('click', refreshHistory);
+$('#refresh-analytics').addEventListener('click', refreshAnalytics);
+$('#market-scope').addEventListener('change', (event) => {
+  state.marketScope = event.currentTarget.value;
+  loadDashboard();
+});
+$('#market-rows').addEventListener('click', (event) => {
+  const row = event.target.closest('[data-token-id]');
+  if (row?.dataset.tokenId) loadTokenDetails(row.dataset.tokenId);
+});
+$('#market-rows').addEventListener('keydown', (event) => {
+  if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[data-token-id]')) {
+    event.preventDefault();
+    loadTokenDetails(event.target.dataset.tokenId);
+  }
+});
+$('#close-token-dialog').addEventListener('click', () => $('#token-detail-dialog').close());
+$('#commentary-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-commentary-action]');
+  if (!button) return;
+  if (button.dataset.commentaryAction === 'verify') verifyCommentary(button.dataset.commentaryId);
+  if (button.dataset.commentaryAction === 'register') registerCommentary(button.dataset.commentaryId);
+});
+
+$('#commentary-publish-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = $('#publish-commentary');
+  const result = $('#commentary-editor-result');
+  const sourceTitle = $('#commentary-source-title').value.trim();
+  const sourceUrl = $('#commentary-source-url').value.trim();
+  if (Boolean(sourceTitle) !== Boolean(sourceUrl)) {
+    result.hidden = false;
+    result.textContent = 'Provide both a source title and its URL, or leave both blank.';
+    result.className = 'editor-result error';
+    return;
+  }
+  const payload = {
+    title: $('#commentary-title').value.trim(), content: $('#commentary-content').value.trim(),
+    authorName: $('#commentary-author').value.trim(), authorRole: $('#commentary-role').value.trim() || undefined,
+    sourceLinks: sourceUrl ? [{ title: sourceTitle, url: sourceUrl }] : [],
+    relatedCoinIds: $('#commentary-coins').value.split(',').map((id) => id.trim().toLowerCase()).filter(Boolean),
+    copyrightNotice: $('#commentary-copyright').value.trim(), license: $('#commentary-license').value.trim(),
+  };
+  submit.disabled = true;
+  result.hidden = false;
+  result.className = 'editor-result';
+  result.textContent = 'Publishing commentary…';
+  try {
+    const published = await request('/api/media/commentary', {
+      method: 'POST',
+      headers: { 'x-media-editor-key': $('#editor-api-key').value },
+      body: JSON.stringify(payload),
+    });
+    $('#editor-api-key').value = '';
+    form.reset();
+    $('#commentary-coins').value = 'solana';
+    $('#commentary-license').value = 'All rights reserved';
+    result.className = 'editor-result success';
+    result.textContent = `Published. Record ${published.id}; SHA-256 ${published.fingerprint}. Connect Phantom to register it on Devnet.`;
+    await refreshCommentary();
+  } catch (error) {
+    result.className = 'editor-result error';
+    result.textContent = error.message;
+  } finally { submit.disabled = false; }
+});
 
 $('#connect-phantom').addEventListener('click', async () => {
   try {
@@ -260,7 +438,7 @@ $('#create-snapshot').addEventListener('click', async (event) => {
     const snapshot = await request(`/api/snapshots/${encodeURIComponent(createdSnapshot.id)}`);
     renderSnapshot(snapshot);
     setAction(`Snapshot saved with SHA-256 fingerprint ${snapshot.fingerprint}.`);
-    await refreshHistory();
+    await Promise.all([refreshHistory(), refreshAnalytics()]);
   } catch (error) { setAction(error.message, 'error'); }
   finally { button.disabled = false; }
 });
@@ -328,10 +506,13 @@ $('#verify-snapshot').addEventListener('click', async (event) => {
     const result = await request(`/api/snapshots/${encodeURIComponent(snapshot.id)}/verify`, {
       method: 'POST', body: JSON.stringify({ snapshotData }),
     });
+    const chainStatus = result.solanaRegistration?.chainVerification?.status;
     const message = result.verified
-      ? `Verified: the saved data matches its SHA-256 fingerprint${result.registered ? ' and Solana record' : ''}.`
-      : `Verification did not match. Data fingerprint match: ${Boolean(result.fingerprintMatches)}; registered on Solana: ${Boolean(result.registered)}.`;
-    setAction(message, result.verified ? 'success' : 'error');
+      ? 'Verified: the snapshot data matches its SHA-256 fingerprint and finalized Devnet registration.'
+      : result.fingerprintMatches
+        ? `The snapshot fingerprint matches, but on-chain verification is incomplete: ${chainStatus === 'unable_to_verify' ? result.solanaRegistration?.chainVerification?.message || 'Solana Devnet is unavailable.' : chainStatus || 'this snapshot has not been registered on Devnet'}.`
+        : `Not verified: the submitted data does not match the saved SHA-256 fingerprint. Devnet registration valid: ${Boolean(result.registered)}.`;
+    setAction(message, result.verified ? 'success' : result.fingerprintMatches ? '' : 'error');
   } catch (error) { setAction(error.message, 'error'); }
   finally { button.disabled = false; }
 });

@@ -256,7 +256,7 @@
           "options": { "raw": { "language": "json" } }
         },
         "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register/prepare",
-        "description": "Prepares the commentary memo transaction for Phantom. Set phantomWalletAddress first, then sign and send the returned transactionBase58 through Phantom before using the confirm request."
+        "description": "Prepares the serialized Memo transaction message as transactionBase58. The browser must pass it as params.message to Phantom signAndSendTransaction; then use the returned signature in the confirmation request."
       },
       "event": [
         {
@@ -375,7 +375,7 @@
           "options": { "raw": { "language": "json" } }
         },
         "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register/prepare",
-        "description": "Prepares the saved snapshot fingerprint transaction for Phantom. Set phantomWalletAddress first, then sign and send the returned transactionBase58 through Phantom before using the confirm request."
+        "description": "Prepares the serialized Memo transaction message as transactionBase58. The browser must pass it as params.message to Phantom signAndSendTransaction; then use the returned signature in the confirmation request."
       },
       "event": [
         {

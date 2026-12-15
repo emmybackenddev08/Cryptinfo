@@ -24,6 +24,11 @@ test('snapshot fingerprint is deterministic and 64 hex characters', () => {
   assert.match(first, /^[a-f0-9]{64}$/);
 });
 
+test('a snapshot serialized as JSON keeps the same fingerprint as its Date form', () => {
+  const serialized = { ...snapshot, retrievedAt: snapshot.retrievedAt.toISOString() };
+  assert.equal(createSnapshotFingerprint(serialized), createSnapshotFingerprint(snapshot));
+});
+
 test('changing market data or attribution changes the fingerprint', () => {
   const original = createSnapshotFingerprint(snapshot);
   const changedMarket = createSnapshotFingerprint({

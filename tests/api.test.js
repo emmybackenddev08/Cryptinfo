@@ -1,5 +1,6 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import app from '../app.js';
 
 let server;
@@ -39,8 +40,16 @@ test('dashboard and its browser assets are served from the project root', async 
   assert.match(script, /api\/snapshots\/solana/);
   assert.match(page, /transaction-verification-form/);
   assert.match(page, /connect-phantom/);
+  assert.match(page, /market-scope/);
+  assert.match(page, /analytics-content/);
+  assert.match(page, /commentary-publish-form/);
+  assert.match(page, /token-detail-dialog/);
   assert.match(script, /signAndSendTransaction/);
   assert.match(script, /register\/prepare/);
+  assert.match(script, /api\/analytics\/solana/);
+  assert.match(script, /api\/tokens\//);
+  assert.match(script, /api\/media\/commentary/);
+  assert.match(script, /x-media-editor-key/);
   assert.equal(styleResponse.status, 200);
 });
 
@@ -95,6 +104,39 @@ test('analytics rejects invalid currency before accessing MongoDB', async () => 
 
   assert.equal(response.status, 400);
   assert.match(body.error, /currency/);
+});
+
+test('commentary routes validate IDs and listing limits before database access', async () => {
+  const [detailsResponse, listResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/media/commentary/not-an-object-id`),
+    fetch(`${baseUrl}/api/media/commentary?limit=0`),
+  ]);
+  const [detailsBody, listBody] = await Promise.all([detailsResponse.json(), listResponse.json()]);
+
+  assert.equal(detailsResponse.status, 400);
+  assert.match(detailsBody.error, /commentary id/);
+  assert.equal(listResponse.status, 400);
+  assert.match(listBody.error, /limit/);
+});
+
+test('Postman collection includes every CryptInfo API route', async () => {
+  const collection = JSON.parse(await readFile(new URL('../CryptInfo.postman_collection.json', import.meta.url), 'utf8'));
+  const entries = [];
+  const visit = (items = []) => items.forEach((item) => {
+    if (item.item) return visit(item.item);
+    const url = typeof item.request?.url === 'string' ? item.request.url : item.request?.url?.raw;
+    if (url) entries.push(`${item.request.method} ${url.replace('{{baseUrl}}', '')}`);
+  });
+  visit(collection.item);
+  const required = [
+    'GET /api/health', 'GET /api/markets?', 'GET /api/markets/solana?', 'GET /api/analytics/solana?',
+    'GET /api/tokens/', 'GET /api/media/solana?', 'GET /api/media/commentary?', 'POST /api/media/commentary',
+    '/api/media/commentary/{{commentaryId}}', '/register/prepare', '/register/confirm', '/verify',
+    'POST /api/snapshots/solana', 'GET /api/snapshots/solana?', '/api/snapshots/{{snapshotId}}',
+    'POST /api/verification/transaction',
+  ];
+  for (const route of required) assert.ok(entries.some((entry) => entry.includes(route)), `Postman collection is missing ${route}`);
+  assert.equal(entries.length, 19);
 });
 
 test('media endpoint rejects out-of-range pagination before calling CoinGecko', async () => {

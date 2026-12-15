@@ -3,7 +3,6 @@ import {
   appendTransactionMessageInstruction,
   compileTransaction,
   createTransactionMessage,
-  getBase64EncodedWireTransaction,
   pipe,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
@@ -29,7 +28,7 @@ function getDevnetRpcUrl() {
 
   const hostname = parsedUrl.hostname.toLowerCase();
   const isLocalValidator = hostname === 'localhost' || hostname === '127.0.0.1';
-  const isDevnetEndpoint = hostname.split('.').includes('devnet');
+  const isDevnetEndpoint = `${hostname}${parsedUrl.pathname}`.toLowerCase().includes('devnet');
   if (
     !['https:', 'http:'].includes(parsedUrl.protocol)
     || (!isLocalValidator && !isDevnetEndpoint)
@@ -195,13 +194,14 @@ async function prepareFingerprintRegistration({ snapshotId, fingerprint, walletA
     (message) => appendTransactionMessageInstruction(getAddMemoInstruction({ memo }), message),
   );
   const unsignedTransaction = compileTransaction(transactionMessage);
-  const wireBytes = Buffer.from(getBase64EncodedWireTransaction(unsignedTransaction), 'base64');
 
   return {
     snapshotId,
     fingerprint,
     authorityAddress,
-    transactionBase58: encodeBase58(wireBytes),
+    // Phantom's injected provider expects the serialized message bytes, not
+    // the full transaction wire format, in request({ method, params: { message } }).
+    transactionBase58: encodeBase58(unsignedTransaction.messageBytes),
     lastValidBlockHeight: latestBlockhash.value.lastValidBlockHeight,
   };
 }

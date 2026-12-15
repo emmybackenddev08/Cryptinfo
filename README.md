@@ -165,6 +165,10 @@ All routes below are prefixed with `/api`.
 | `POST` | `/snapshots/:id/register/confirm` | Confirm a Phantom-submitted transaction on Devnet and save its signature. Body: `{ "signature": "..." }`. |
 | `POST` | `/verification/transaction` | Publicly verify a snapshot by its Devnet transaction signature. Checks the transaction, configured Phantom authority, memo fingerprint, and matching MongoDB snapshot. |
 
+### Dashboard coverage
+
+The browser dashboard uses the API features directly: the Markets selector switches between global and Solana listings, selecting an asset loads `/tokens/:coinGeckoId`, and Snapshot trends reads analytics from saved MongoDB records. The research desk loads original commentary, offers publication with the editor key entered for that request, and lets a visitor recompute a commentary fingerprint or register it through Phantom on Devnet. The Verification page checks a saved snapshot or verifies a public transaction signature. A commentary fingerprint only establishes that the checked text and attribution match the recorded fingerprint; it does not establish that the analysis is correct.
+
 Market endpoints accept `currency`, `page`, and `perPage`; `perPage` is limited to 250. Snapshot creation accepts optional `attribution` fields: `creator`, `copyrightNotice`, and `license`. When provided, those fields are included in the fingerprint.
 
 ### Public verification by transaction signature
@@ -220,7 +224,7 @@ The response includes an SHA-256 fingerprint over the commentary text, author at
 
 Snapshot creation fetches fresh CoinGecko data (it bypasses the short-lived cache), records the source and retrieval timestamp, stores the full market records in MongoDB, and computes a SHA-256 fingerprint. The fingerprint uses a stable key order so the same data produces the same hash.
 
-To register a snapshot, connect the configured Phantom wallet on Devnet. CryptInfo prepares an unsigned Memo transaction containing the snapshot ID and fingerprint; Phantom shows the transaction and asks the wallet owner to approve it. CryptInfo then reads the finalized transaction, checks the signer and Memo against MongoDB, and saves the transaction signature. To verify a snapshot, send `GET /api/snapshots/:id` to retrieve the saved payload, then send that payload as `snapshotData` to `POST /api/snapshots/:id/verify`. The endpoint recomputes SHA-256, compares the result with the saved fingerprint, and checks the finalized Devnet Memo transaction.
+To register a snapshot, connect the configured Phantom wallet on Devnet. CryptInfo prepares the unsigned transaction message containing the snapshot ID and fingerprint. The `transactionBase58` response value is the Base58-encoded **message bytes** Phantom expects in `provider.request({ method: 'signAndSendTransaction', params: { message: transactionBase58 } })`; it is not a signed transaction. Phantom shows the Memo transaction and asks the wallet owner to approve it. CryptInfo then reads the finalized transaction, checks the signer and Memo against MongoDB, and saves the transaction signature. To verify a snapshot, send `GET /api/snapshots/:id` to retrieve the saved payload, then send that payload as `snapshotData` to `POST /api/snapshots/:id/verify`. The endpoint recomputes SHA-256, compares the result with the saved fingerprint, and checks the finalized Devnet Memo transaction.
 
 For commentary, the Postman collection includes **Get Commentary Details**, which prepares the payload for **Verify Analyst Commentary**. The registration request is manual because it submits a blockchain transaction.
 
