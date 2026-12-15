@@ -2,8 +2,11 @@ import {
   address,
   appendTransactionMessageInstruction,
   compileTransaction,
+  createKeyPairSignerFromBytes,
   createTransactionMessage,
+  getBase64EncodedWireTransaction,
   pipe,
+  signTransactionWithSigners,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
 } from '@solana/kit';
@@ -170,18 +173,58 @@ async function getFingerprintRegistrationFromDevnet(signature) {
   };
 }
 
-async function prepareFingerprintRegistration({ snapshotId, fingerprint, walletAddress }) {
-  const authorityAddress = getExpectedAuthorityAddress();
-  if (walletAddress !== authorityAddress) {
-    throw createSolanaError('Connect the configured CryptInfo Phantom Devnet wallet before registering.', 403);
+function getAuthoritySecretBytes() {
+  const value = process.env.SOLANA_SECRET_KEY?.trim();
+  if (!value) throw createSolanaError('SOLANA_SECRET_KEY is not configured.');
+
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed) && parsed.length === 64 && parsed.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255)) {
+      return new Uint8Array(parsed);
+    }
+  } catch {
+    // Accept a base58-encoded 64-byte Solana keypair as well as the usual JSON array.
   }
 
-  let latestBlockhash;
-  try {
-    latestBlockhash = await callDevnetRpc('getLatestBlockhash', [{ commitment: 'finalized' }]);
-  } catch (error) {
-    throw error;
+  const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let number = 0n;
+  for (const character of value) {
+    const digit = alphabet.indexOf(character);
+    if (digit < 0) throw createSolanaError('SOLANA_SECRET_KEY must be a Solana keypair JSON array or Base58 keypair.');
+    number = number * 58n + BigInt(digit);
   }
+  const bytes = [];
+  while (number > 0n) {
+    bytes.unshift(Number(number & 255n));
+    number >>= 8n;
+  }
+  for (const character of value) {
+    if (character !== '1') break;
+    bytes.unshift(0);
+  }
+  if (bytes.length !== 64) throw createSolanaError('SOLANA_SECRET_KEY must decode to a 64-byte Solana keypair.');
+  return new Uint8Array(bytes);
+}
+
+async function getAuthoritySigner() {
+  const expectedAddress = getExpectedAuthorityAddress();
+  let signer;
+  try {
+    signer = await createKeyPairSignerFromBytes(getAuthoritySecretBytes());
+  } catch {
+    throw createSolanaError('SOLANA_SECRET_KEY is invalid or does not contain a valid Solana keypair.');
+  }
+  if (signer.address !== expectedAddress) {
+    throw createSolanaError('SOLANA_SECRET_KEY does not match SOLANA_AUTHORITY_ADDRESS.');
+  }
+  return signer;
+}
+
+async function registerFingerprintOnDevnet({ snapshotId, fingerprint }) {
+  const signer = await getAuthoritySigner();
+  const authorityAddress = signer.address;
+
+  const latestBlockhash = await callDevnetRpc('getLatestBlockhash', [{ commitment: 'confirmed' }]);
 
   const memo = `cryptinfo:v1:${snapshotId}:${fingerprint}`;
   const transactionMessage = pipe(
@@ -194,16 +237,34 @@ async function prepareFingerprintRegistration({ snapshotId, fingerprint, walletA
     (message) => appendTransactionMessageInstruction(getAddMemoInstruction({ memo }), message),
   );
   const unsignedTransaction = compileTransaction(transactionMessage);
+  let signedTransaction;
+  try {
+    signedTransaction = await signTransactionWithSigners([signer], unsignedTransaction);
+  } catch {
+    throw createSolanaError('Could not sign the Devnet registration transaction with the configured authority key.');
+  }
 
-  return {
-    snapshotId,
-    fingerprint,
-    authorityAddress,
-    // Phantom's injected provider expects the serialized message bytes, not
-    // the full transaction wire format, in request({ method, params: { message } }).
-    transactionBase58: encodeBase58(unsignedTransaction.messageBytes),
-    lastValidBlockHeight: latestBlockhash.value.lastValidBlockHeight,
-  };
+  const wireTransaction = getBase64EncodedWireTransaction(signedTransaction);
+  const signature = await callDevnetRpc('sendTransaction', [wireTransaction, {
+    encoding: 'base64',
+    preflightCommitment: 'confirmed',
+    maxRetries: 3,
+  }]);
+
+  let registration;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    registration = await getFingerprintRegistrationFromDevnet(signature);
+    if (registration.transactionFound) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  if (!registration?.transactionFound) {
+    throw createSolanaError(`Devnet accepted the transaction but has not finalized it yet. Transaction signature: ${signature}`, 503);
+  }
+  if (!registration.transactionSucceeded || !registration.authorityMatches
+      || registration.snapshotId !== snapshotId || registration.fingerprint !== fingerprint) {
+    throw createSolanaError('The submitted Devnet transaction did not pass CryptInfo registration checks.', 502);
+  }
+  return { ...registration, transactionSignature: signature, authorityAddress };
 }
 
 async function confirmFingerprintRegistration({ signature, snapshotId, fingerprint }) {
@@ -213,10 +274,10 @@ async function confirmFingerprintRegistration({ signature, snapshotId, fingerpri
     throw createSolanaError('Devnet has not finalized this transaction yet. Wait briefly, then confirm again.', 409);
   }
   if (!registration.transactionSucceeded) {
-    throw createSolanaError('The Phantom transaction failed on Devnet.', 400);
+    throw createSolanaError('The registration transaction failed on Devnet.', 400);
   }
   if (!registration.authorityMatches) {
-    throw createSolanaError('The transaction was not signed by CryptInfo’s configured Phantom wallet.', 403);
+    throw createSolanaError('The transaction was not signed by CryptInfo’s configured Devnet authority.', 403);
   }
   if (registration.snapshotId !== snapshotId || registration.fingerprint !== fingerprint) {
     throw createSolanaError('The finalized transaction memo does not match this saved record.', 400);
@@ -250,7 +311,7 @@ async function verifyFingerprintOnDevnet({ snapshotId, fingerprint, signature })
 
 export {
   getFingerprintRegistrationFromDevnet,
-  prepareFingerprintRegistration,
+  registerFingerprintOnDevnet,
   confirmFingerprintRegistration,
   verifyFingerprintOnDevnet,
 };

@@ -13,6 +13,7 @@ import mediaRoutes from './routes/mediaRoutes.js';
 import verificationRoutes from './routes/verificationRoutes.js';
 
 const app = express();
+app.set('trust proxy', 1);
 const publicDirectory = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
   .split(',')

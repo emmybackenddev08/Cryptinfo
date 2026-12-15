@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "CryptInfo API",
-    "description": "Requests for CryptInfo API endpoints. Create a snapshot before retrieving or verifying it. Snapshot creation stores its ID and fingerprint as collection variables. Phantom signs and submits Devnet registration transactions; Postman can prepare and confirm those transactions but cannot sign them.",
+    "description": "Requests for CryptInfo API endpoints. Create a snapshot before retrieving, registering, or verifying it. Snapshot creation stores its ID and fingerprint as collection variables; registration signs and submits the Devnet Memo transaction on the server and saves transactionSignature.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -22,11 +22,6 @@
     },
     {
       "key": "commentaryVerificationPayload",
-      "value": "",
-      "type": "string"
-    },
-    {
-      "key": "phantomWalletAddress",
       "value": "",
       "type": "string"
     },
@@ -246,17 +241,12 @@
       ]
     },
     {
-      "name": "Prepare Commentary Registration for Phantom",
+      "name": "Register Commentary on Solana Devnet",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"walletAddress\": \"{{phantomWalletAddress}}\"\n}",
-          "options": { "raw": { "language": "json" } }
-        },
-        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register/prepare",
-        "description": "Prepares the serialized Memo transaction message as transactionBase58. The browser must pass it as params.message to Phantom signAndSendTransaction; then use the returned signature in the confirmation request."
+        "header": [],
+        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register",
+        "description": "Signs and submits the commentary fingerprint Memo transaction on Solana Devnet using the server's configured Devnet keypair, then saves transactionSignature."
       },
       "event": [
         {
@@ -265,25 +255,12 @@
             "type": "text/javascript",
             "exec": [
               "const body = pm.response.json();",
-              "pm.test('returns an unsigned Phantom transaction', () => { pm.response.to.have.status(200); pm.expect(body.transactionBase58).to.be.a('string').and.not.empty; });"
+              "pm.test('registers commentary on Devnet', () => { pm.response.to.have.status(200); pm.expect(body.solanaRegistration.transactionSignature).to.be.a('string').and.not.empty; });",
+              "if (body.solanaRegistration?.transactionSignature) pm.collectionVariables.set('transactionSignature', body.solanaRegistration.transactionSignature);"
             ]
           }
         }
       ]
-    },
-    {
-      "name": "Confirm Commentary Registration from Phantom",
-      "request": {
-        "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"signature\": \"{{transactionSignature}}\"\n}",
-          "options": { "raw": { "language": "json" } }
-        },
-        "url": "{{baseUrl}}/api/media/commentary/{{commentaryId}}/register/confirm",
-        "description": "After Phantom signs and sends the prepared commentary transaction, put its signature in transactionSignature and send this request. The API verifies the finalized Devnet memo before saving it."
-      }
     },
     {
       "name": "Verify Analyst Commentary",
@@ -365,17 +342,12 @@
       ]
     },
     {
-      "name": "Prepare Snapshot Registration for Phantom",
+      "name": "Register Snapshot on Solana Devnet",
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"walletAddress\": \"{{phantomWalletAddress}}\"\n}",
-          "options": { "raw": { "language": "json" } }
-        },
-        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register/prepare",
-        "description": "Prepares the serialized Memo transaction message as transactionBase58. The browser must pass it as params.message to Phantom signAndSendTransaction; then use the returned signature in the confirmation request."
+        "header": [],
+        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register",
+        "description": "Signs and submits the snapshot fingerprint Memo transaction on Solana Devnet using the server's configured Devnet keypair, then saves transactionSignature."
       },
       "event": [
         {
@@ -384,26 +356,12 @@
             "type": "text/javascript",
             "exec": [
               "const body = pm.response.json();",
-              "pm.test('returns HTTP 200', () => pm.response.to.have.status(200));",
-              "pm.test('returns an unsigned Phantom transaction', () => { if (!body.alreadyRegistered) pm.expect(body.transactionBase58).to.be.a('string').and.not.empty; });"
+              "pm.test('registers snapshot on Devnet', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); pm.expect(body.transactionSignature).to.be.a('string').and.not.empty; });",
+              "if (body.transactionSignature) pm.collectionVariables.set('transactionSignature', body.transactionSignature);"
             ]
           }
         }
       ]
-    },
-    {
-      "name": "Confirm Snapshot Registration from Phantom",
-      "request": {
-        "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n  \"signature\": \"{{transactionSignature}}\"\n}",
-          "options": { "raw": { "language": "json" } }
-        },
-        "url": "{{baseUrl}}/api/snapshots/{{snapshotId}}/register/confirm",
-        "description": "After Phantom signs and sends the transaction, put its signature in transactionSignature and send this request. The API verifies the finalized Devnet transaction before storing it."
-      }
     },
     {
       "name": "Get Snapshot Details",
@@ -474,7 +432,7 @@
           "options": { "raw": { "language": "json" } }
         },
         "url": "{{baseUrl}}/api/verification/transaction",
-        "description": "Publicly verifies a CryptInfo Solana Devnet transaction using its signature. Set transactionSignature to the signature returned during registration. The endpoint reads the memo, finds the snapshot in MongoDB, and recomputes its fingerprint. It does not require a user account."
+        "description": "Publicly verifies a CryptInfo Solana Devnet snapshot or commentary transaction using its signature. Set transactionSignature to the signature returned during registration. The endpoint reads the memo, finds the matching record in MongoDB, and recomputes its fingerprint. It does not require a user account."
       },
       "event": [
         {

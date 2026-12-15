@@ -1,7 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const state = {
   market: [], media: null, snapshot: null, mediaTab: 'news', marketScope: 'solana', commentary: [],
-  phantomProvider: null, walletAddress: null,
 };
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -117,7 +116,7 @@ function renderMedia() {
   $('#article-count').textContent = (media.articles?.items || []).length;
   $('#insight-count').textContent = insights.length;
   $('#media-list').innerHTML = getMediaItems().map((item) => mediaCard(item)).join('') || `<div class="empty-state">${escapeHtml(media[state.mediaTab === 'articles' ? 'articles' : 'news']?.error || 'No items are available in this section.')}</div>`;
-  $('#commentary-list').innerHTML = commentary.map((item) => `${mediaCard(item, 'commentary-item')}${item.author?.role ? `<div class="media-byline">${escapeHtml(item.author.role)}</div>` : ''}${(item.sourceLinks || []).map((source) => { const url = safeUrl(source.url); return url ? `<a class="commentary-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Source: ${escapeHtml(source.title)} ↗</a>` : ''; }).join('')}${item.license ? `<small class="commentary-license">${escapeHtml(item.copyrightNotice || '')} · ${escapeHtml(item.license)}</small>` : ''}<div class="commentary-actions"><button type="button" data-commentary-action="verify" data-commentary-id="${escapeHtml(item.id)}">Verify fingerprint</button><button type="button" data-commentary-action="register" data-commentary-id="${escapeHtml(item.id)}">${item.solanaRegistration ? 'View registration' : 'Register with Phantom'}</button></div><div class="commentary-action-result" data-commentary-result="${escapeHtml(item.id)}" role="status"></div>`).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
+  $('#commentary-list').innerHTML = commentary.map((item) => `${mediaCard(item, 'commentary-item')}${item.author?.role ? `<div class="media-byline">${escapeHtml(item.author.role)}</div>` : ''}${(item.sourceLinks || []).map((source) => { const url = safeUrl(source.url); return url ? `<a class="commentary-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Source: ${escapeHtml(source.title)} ↗</a>` : ''; }).join('')}${item.license ? `<small class="commentary-license">${escapeHtml(item.copyrightNotice || '')} · ${escapeHtml(item.license)}</small>` : ''}<div class="commentary-actions"><button type="button" data-commentary-action="verify" data-commentary-id="${escapeHtml(item.id)}">Verify fingerprint</button><button type="button" data-commentary-action="register" data-commentary-id="${escapeHtml(item.id)}">${item.solanaRegistration ? 'View registration' : 'Register on Devnet'}</button></div><div class="commentary-action-result" data-commentary-result="${escapeHtml(item.id)}" role="status"></div>`).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
   const insight = insights[0];
   $('#provider-insight').innerHTML = insight ? mediaCard(insight, 'provider-item') : '<div class="empty-state compact">No provider insight is available right now.</div>';
 }
@@ -198,26 +197,8 @@ async function registerCommentary(id) {
   const target = document.querySelector(`[data-commentary-result="${CSS.escape(id)}"]`);
   if (!target) return;
   try {
-    if (!state.walletAddress || !state.phantomProvider) await connectPhantom();
-    const prepared = await request(`/api/media/commentary/${encodeURIComponent(id)}/register/prepare`, { method: 'POST', body: JSON.stringify({ walletAddress: state.walletAddress }) });
-    if (prepared.alreadyRegistered) {
-      target.innerHTML = `Already registered. <a href="${escapeHtml(safeUrl(prepared.explorerUrl) || '#')}" target="_blank" rel="noopener noreferrer">View Devnet transaction</a>`;
-      return;
-    }
-    target.textContent = 'Review the fingerprint memo transaction in Phantom and approve it.';
-    const sent = await state.phantomProvider.request({ method: 'signAndSendTransaction', params: { message: prepared.transactionBase58 } });
-    const signature = typeof sent === 'string' ? sent : sent?.signature;
-    if (!signature) throw new Error('Phantom did not return a transaction signature.');
-    let result;
-    for (let attempt = 0; attempt < 12; attempt += 1) {
-      try {
-        result = await request(`/api/media/commentary/${encodeURIComponent(id)}/register/confirm`, { method: 'POST', body: JSON.stringify({ signature }) });
-        break;
-      } catch (error) {
-        if (error.status !== 409 || attempt === 11) throw error;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-    }
+    target.textContent = 'CryptInfo is signing and submitting the fingerprint to Devnet…';
+    const result = await request(`/api/media/commentary/${encodeURIComponent(id)}/register`, { method: 'POST' });
     target.innerHTML = `Registered on Devnet. <a href="${escapeHtml(safeUrl(result.solanaRegistration?.explorerUrl) || '#')}" target="_blank" rel="noopener noreferrer">View transaction</a>`;
     target.className = 'commentary-action-result success';
     await refreshCommentary();
@@ -228,37 +209,11 @@ function renderSnapshot(snapshot) {
   state.snapshot = snapshot;
   const hasFingerprint = typeof snapshot.fingerprint === 'string' && /^[a-f\d]{64}$/i.test(snapshot.fingerprint);
   $('#snapshot-result').innerHTML = `<div class="snapshot-details"><div class="snapshot-detail-top"><strong>Snapshot selected</strong><span>${escapeHtml(snapshot.hashAlgorithm || 'SHA-256')}</span></div><div class="snapshot-meta"><span>Record ID</span><code>${escapeHtml(snapshot.id)}</code></div><div class="snapshot-meta"><span>Retrieved</span><strong>${escapeHtml(formatDate(snapshot.retrievedAt))}</strong></div><div class="snapshot-meta"><span>Assets</span><strong>${escapeHtml(snapshot.count)} · ${escapeHtml(snapshot.currency?.toUpperCase() || 'USD')}</strong></div><div class="snapshot-meta"><span>Fingerprint</span><code class="fingerprint">${hasFingerprint ? escapeHtml(snapshot.fingerprint) : 'Missing or invalid in this record'}</code></div>${snapshot.solanaRegistration ? `<div class="registration-state">Registered on ${escapeHtml(snapshot.solanaRegistration.cluster || 'Solana Devnet')} · ${escapeHtml(snapshot.solanaRegistration.status || 'submitted')}</div>` : ''}</div>`;
-  $('#register-snapshot').disabled = !hasFingerprint || !state.walletAddress;
+  $('#register-snapshot').disabled = !hasFingerprint;
   $('#register-snapshot').innerHTML = snapshot.solanaRegistration
-    ? 'Check / retry Phantom registration <span>↗</span>'
-    : 'Register with Phantom <span>↗</span>';
+    ? 'Check / retry Devnet registration <span>↗</span>'
+    : 'Register on Devnet <span>↗</span>';
   $('#verify-snapshot').disabled = !Array.isArray(snapshot.marketData) || !hasFingerprint;
-}
-
-function getPhantomProvider() {
-  const provider = window.phantom?.solana;
-  return provider?.isPhantom ? provider : null;
-}
-
-function updatePhantomWallet(publicKey) {
-  state.walletAddress = publicKey?.toString() || null;
-  $('#phantom-wallet-status').textContent = state.walletAddress
-    ? `Connected Phantom wallet: ${state.walletAddress}`
-    : 'Phantom is not connected.';
-  $('#connect-phantom').textContent = state.walletAddress ? 'Phantom connected' : 'Connect Phantom';
-  if (state.snapshot) renderSnapshot(state.snapshot);
-}
-
-async function connectPhantom({ onlyIfTrusted = false } = {}) {
-  const provider = getPhantomProvider();
-  if (!provider) {
-    throw new Error('Phantom was not detected. Open this dashboard in a browser with the Phantom extension installed.');
-  }
-
-  state.phantomProvider = provider;
-  const connection = await provider.connect(onlyIfTrusted ? { onlyIfTrusted: true } : undefined);
-  updatePhantomWallet(connection.publicKey);
-  return provider;
 }
 
 function setAction(message, kind = '') {
@@ -399,29 +354,13 @@ $('#commentary-publish-form').addEventListener('submit', async (event) => {
     $('#commentary-coins').value = 'solana';
     $('#commentary-license').value = 'All rights reserved';
     result.className = 'editor-result success';
-    result.textContent = `Published. Record ${published.id}; SHA-256 ${published.fingerprint}. Connect Phantom to register it on Devnet.`;
+    result.textContent = `Published. Record ${published.id}; SHA-256 ${published.fingerprint}. Register it on Devnet when ready.`;
     await refreshCommentary();
   } catch (error) {
     result.className = 'editor-result error';
     result.textContent = error.message;
   } finally { submit.disabled = false; }
 });
-
-$('#connect-phantom').addEventListener('click', async () => {
-  try {
-    await connectPhantom();
-  } catch (error) {
-    $('#phantom-wallet-status').textContent = error.message || 'Could not connect to Phantom.';
-  }
-});
-
-const initialPhantomProvider = getPhantomProvider();
-if (initialPhantomProvider) {
-  state.phantomProvider = initialPhantomProvider;
-  initialPhantomProvider.on('disconnect', () => updatePhantomWallet(null));
-  initialPhantomProvider.on('accountChanged', (publicKey) => updatePhantomWallet(publicKey));
-  connectPhantom({ onlyIfTrusted: true }).catch(() => {});
-}
 
 $('#create-snapshot').addEventListener('click', async (event) => {
   const button = event.currentTarget;
@@ -444,40 +383,12 @@ $('#create-snapshot').addEventListener('click', async (event) => {
 });
 
 $('#register-snapshot').addEventListener('click', async (event) => {
-  if (!state.snapshot || !state.walletAddress || !state.phantomProvider) return;
+  if (!state.snapshot) return;
   const button = event.currentTarget;
   button.disabled = true;
-  setAction('Preparing the snapshot fingerprint transaction for Phantom…');
+  setAction('Signing and submitting the snapshot fingerprint to Solana Devnet…');
   try {
-    const prepared = await request(`/api/snapshots/${encodeURIComponent(state.snapshot.id)}/register/prepare`, {
-      method: 'POST',
-      body: JSON.stringify({ walletAddress: state.walletAddress }),
-    });
-
-    let result = prepared;
-    if (!prepared.alreadyRegistered) {
-      setAction('Review and approve the fingerprint memo transaction in Phantom.');
-      const phantomResult = await state.phantomProvider.request({
-        method: 'signAndSendTransaction',
-        params: { message: prepared.transactionBase58 },
-      });
-      const signature = typeof phantomResult === 'string' ? phantomResult : phantomResult?.signature;
-      if (typeof signature !== 'string') throw new Error('Phantom did not return a transaction signature.');
-
-      setAction('Transaction sent. Waiting for Devnet finalization…');
-      for (let attempt = 0; attempt < 12; attempt += 1) {
-        try {
-          result = await request(`/api/snapshots/${encodeURIComponent(state.snapshot.id)}/register/confirm`, {
-            method: 'POST',
-            body: JSON.stringify({ signature }),
-          });
-          break;
-        } catch (error) {
-          if (error.status !== 409 || attempt === 11) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-        }
-      }
-    }
+    const result = await request(`/api/snapshots/${encodeURIComponent(state.snapshot.id)}/register`, { method: 'POST' });
 
     state.snapshot.solanaRegistration = result;
     renderSnapshot(state.snapshot);
@@ -486,7 +397,7 @@ $('#register-snapshot').addEventListener('click', async (event) => {
     await refreshHistory();
   } catch (error) {
     button.disabled = false;
-    setAction(error.message || 'Phantom registration failed.', 'error');
+    setAction(error.message || 'Devnet registration failed.', 'error');
   }
 });
 
@@ -547,9 +458,13 @@ $('#transaction-verification-form').addEventListener('submit', async (event) => 
     const details = [
       result.snapshot?.id ? `<div>Snapshot ID: <code>${escapeHtml(result.snapshot.id)}</code></div>` : '',
       result.snapshot?.retrievedAt ? `<div>Retrieved: ${escapeHtml(formatDate(result.snapshot.retrievedAt))}</div>` : '',
+      result.commentary?.id ? `<div>Commentary ID: <code>${escapeHtml(result.commentary.id)}</code></div>` : '',
+      result.commentary?.title ? `<div>Title: <strong>${escapeHtml(result.commentary.title)}</strong></div>` : '',
+      result.commentary?.author?.name ? `<div>Author: ${escapeHtml(result.commentary.author.name)}</div>` : '',
+      result.commentary?.publishedAt ? `<div>Published: ${escapeHtml(formatDate(result.commentary.publishedAt))}</div>` : '',
       result.authorityAddress ? `<div>CryptInfo Devnet wallet: <code>${escapeHtml(result.authorityAddress)}</code></div>` : '',
       typeof result.fingerprintMatches === 'boolean'
-        ? `<div>Snapshot fingerprint matches transaction: <strong>${result.fingerprintMatches ? 'Yes' : 'No'}</strong></div>`
+        ? `<div>Saved record fingerprint matches transaction: <strong>${result.fingerprintMatches ? 'Yes' : 'No'}</strong></div>`
         : '',
       typeof result.storedFingerprintMatches === 'boolean' && !result.storedFingerprintMatches
         ? '<div>The fingerprint field saved in MongoDB differs from the Devnet record.</div>'

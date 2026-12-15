@@ -39,13 +39,13 @@ test('dashboard and its browser assets are served from the project root', async 
   assert.equal(scriptResponse.status, 200);
   assert.match(script, /api\/snapshots\/solana/);
   assert.match(page, /transaction-verification-form/);
-  assert.match(page, /connect-phantom/);
+  assert.match(page, /register-snapshot/);
+  assert.match(page, /verify-snapshot/);
   assert.match(page, /market-scope/);
   assert.match(page, /analytics-content/);
   assert.match(page, /commentary-publish-form/);
   assert.match(page, /token-detail-dialog/);
-  assert.match(script, /signAndSendTransaction/);
-  assert.match(script, /register\/prepare/);
+  assert.match(script, /\/register/);
   assert.match(script, /api\/analytics\/solana/);
   assert.match(script, /api\/tokens\//);
   assert.match(script, /api\/media\/commentary/);
@@ -53,16 +53,20 @@ test('dashboard and its browser assets are served from the project root', async 
   assert.equal(styleResponse.status, 200);
 });
 
-test('Phantom registration rejects an invalid wallet address before database access', async () => {
-  const response = await fetch(`${baseUrl}/api/snapshots/0123456789abcdef01234567/register/prepare`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ walletAddress: 'invalid' }),
-  });
-  const body = await response.json();
+test('Devnet registration routes reject invalid record IDs before database or RPC access', async () => {
+  const [snapshotResponse, commentaryResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/snapshots/not-an-object-id/register`, { method: 'POST' }),
+    fetch(`${baseUrl}/api/media/commentary/not-an-object-id/register`, { method: 'POST' }),
+  ]);
+  const [snapshotBody, commentaryBody] = await Promise.all([
+    snapshotResponse.json(),
+    commentaryResponse.json(),
+  ]);
 
-  assert.equal(response.status, 400);
-  assert.match(body.error, /walletAddress/);
+  assert.equal(snapshotResponse.status, 400);
+  assert.match(snapshotBody.error, /snapshot id/);
+  assert.equal(commentaryResponse.status, 400);
+  assert.match(commentaryBody.error, /commentary id/);
 });
 
 test('public transaction verification rejects malformed signatures before RPC lookup', async () => {
@@ -131,12 +135,12 @@ test('Postman collection includes every CryptInfo API route', async () => {
   const required = [
     'GET /api/health', 'GET /api/markets?', 'GET /api/markets/solana?', 'GET /api/analytics/solana?',
     'GET /api/tokens/', 'GET /api/media/solana?', 'GET /api/media/commentary?', 'POST /api/media/commentary',
-    '/api/media/commentary/{{commentaryId}}', '/register/prepare', '/register/confirm', '/verify',
+    '/api/media/commentary/{{commentaryId}}', 'POST /api/media/commentary/{{commentaryId}}/register', '/verify',
     'POST /api/snapshots/solana', 'GET /api/snapshots/solana?', '/api/snapshots/{{snapshotId}}',
-    'POST /api/verification/transaction',
+    'POST /api/snapshots/{{snapshotId}}/register', 'POST /api/verification/transaction',
   ];
   for (const route of required) assert.ok(entries.some((entry) => entry.includes(route)), `Postman collection is missing ${route}`);
-  assert.equal(entries.length, 19);
+  assert.equal(entries.length, 17);
 });
 
 test('media endpoint rejects out-of-range pagination before calling CoinGecko', async () => {
@@ -153,4 +157,23 @@ test('unknown API paths return JSON 404', async () => {
 
   assert.equal(response.status, 404);
   assert.equal(body.error, 'Route not found');
+});
+
+test('missing COINGECKO_API_URL returns HTTP 503 instead of crashing with 500', async () => {
+  const originalUrl = process.env.COINGECKO_API_URL;
+  const originalKey = process.env.COINGECKO_API_KEY;
+  delete process.env.COINGECKO_API_URL;
+  process.env.COINGECKO_API_KEY = 'test-key';
+  try {
+    const response = await fetch(`${baseUrl}/api/markets?currency=eur&page=9&perPage=3`);
+    const body = await response.json();
+
+    assert.equal(response.status, 503);
+    assert.match(body.error, /CoinGecko API URL is not configured/);
+  } finally {
+    if (originalUrl === undefined) delete process.env.COINGECKO_API_URL;
+    else process.env.COINGECKO_API_URL = originalUrl;
+    if (originalKey === undefined) delete process.env.COINGECKO_API_KEY;
+    else process.env.COINGECKO_API_KEY = originalKey;
+  }
 });

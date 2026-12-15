@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f4f7f6">
+    <meta name="theme-color" content="#06070d">
     <meta name="description" content="Explore Solana ecosystem market data and verify its source and integrity with CryptInfo.">
     <title>CryptInfo — Solana Market Intelligence</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -214,12 +214,11 @@
               </div>
 
               <div class="proof-actions">
-                <button class="button button-outline" id="connect-phantom" type="button">Connect Phantom</button>
-                <button class="button button-primary" id="register-snapshot" type="button" disabled>Register with Phantom <span>↗</span></button>
+                <button class="button button-primary" id="register-snapshot" type="button" disabled>Register on Devnet <span>↗</span></button>
                 <button class="button button-quiet" id="verify-snapshot" type="button" disabled>Verify record <span>→</span></button>
               </div>
-              <p class="wallet-status" id="phantom-wallet-status" role="status">Connect the CryptInfo Phantom wallet on Devnet to register a snapshot.</p>
-              <p class="devnet-note"><span class="note-check">i</span> Phantom will show the transaction and ask you to approve it. Confirm Phantom is set to Devnet before signing.</p>
+              <p class="wallet-status" role="status">CryptInfo signs the fingerprint transaction with its server-side Devnet authority. The private key is never sent to this page.</p>
+              <p class="devnet-note"><span class="note-check">i</span> Registration records only the snapshot ID and SHA-256 fingerprint on Solana Devnet. Market data remains in MongoDB.</p>
               <div class="action-result" id="action-result" role="status" aria-live="polite" hidden></div>
             </article>
           </section>

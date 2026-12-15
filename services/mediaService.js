@@ -108,6 +108,7 @@ async function getSolanaMedia({ currency, page, perPage }) {
           publishedAt: item.publishedAt,
           relatedCoinIds: item.relatedCoinIds,
           fingerprint: item.fingerprint,
+          copyrightNotice: item.copyrightNotice,
           license: item.license,
           sourceLinks: item.sourceLinks,
           solanaRegistration: item.solanaTransactionSignature

@@ -1,8 +1,7 @@
 import MediaCommentary from '../models/mediaCommentary.js';
 import { createSha256Fingerprint } from '../utils/fingerprint.js';
 import {
-  prepareFingerprintRegistration,
-  confirmFingerprintRegistration,
+  registerFingerprintOnDevnet,
   verifyFingerprintOnDevnet,
 } from './solanaService.js';
 
@@ -53,14 +52,7 @@ async function getAnalystCommentaryById(id) {
   return commentary;
 }
 
-async function prepareAnalystCommentaryRegistration(id, walletAddress) {
-  if (walletAddress !== process.env.SOLANA_AUTHORITY_ADDRESS?.trim()) {
-    const error = new Error('Connect the configured CryptInfo Phantom Devnet wallet before registering.');
-    error.status = 403;
-    error.publicMessage = error.message;
-    throw error;
-  }
-
+async function registerAnalystCommentary(id) {
   const commentary = await MediaCommentary.findById(id);
   if (!commentary) throw createNotFoundError();
 
@@ -72,38 +64,16 @@ async function prepareAnalystCommentaryRegistration(id, walletAddress) {
       signature: commentary.solanaTransactionSignature,
     });
     if (existingRegistration.status === 'verified') {
-      return {
-        alreadyRegistered: true,
-        id: commentary.id,
-        fingerprint: commentary.fingerprint,
-        cluster: commentary.solanaCluster,
-        status: 'submitted',
-        submittedAt: commentary.solanaSubmittedAt,
-        transactionSignature: commentary.solanaTransactionSignature,
-        explorerUrl: `https://explorer.solana.com/tx/${commentary.solanaTransactionSignature}?cluster=devnet`,
-      };
+      return commentary;
     }
   }
 
-  const prepared = await prepareFingerprintRegistration({
+  const registration = await registerFingerprintOnDevnet({
     snapshotId: memoId,
-    fingerprint: commentary.fingerprint,
-    walletAddress,
-  });
-  return { ...prepared, alreadyRegistered: false };
-}
-
-async function confirmAnalystCommentaryRegistration(id, signature) {
-  const commentary = await MediaCommentary.findById(id);
-  if (!commentary) throw createNotFoundError();
-
-  const registration = await confirmFingerprintRegistration({
-    signature,
-    snapshotId: `commentary-${commentary.id}`,
     fingerprint: commentary.fingerprint,
   });
   commentary.solanaCluster = 'devnet';
-  commentary.solanaTransactionSignature = signature;
+  commentary.solanaTransactionSignature = registration.transactionSignature;
   commentary.solanaAuthorityAddress = registration.authorityAddress;
   commentary.solanaSubmittedAt = new Date();
   return commentary.save();
@@ -161,9 +131,9 @@ async function verifyAnalystCommentary(id, submittedCommentary) {
 
 export {
   createAnalystCommentary,
+  createCommentaryPayload,
   getAnalystCommentary,
   getAnalystCommentaryById,
-  prepareAnalystCommentaryRegistration,
-  confirmAnalystCommentaryRegistration,
+  registerAnalystCommentary,
   verifyAnalystCommentary,
 };

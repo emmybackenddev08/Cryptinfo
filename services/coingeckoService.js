@@ -12,7 +12,13 @@ function createServiceError(message, status) {
 
 function getCoingeckoConfig() {
   const apiKey = process.env.COINGECKO_API_KEY;
-  const baseUrl = (process.env.COINGECKO_API_URL).replace(/\/$/, '');
+  const rawBaseUrl = process.env.COINGECKO_API_URL?.trim();
+
+  if (!rawBaseUrl) {
+    throw createServiceError('CoinGecko API URL is not configured.', 503);
+  }
+
+  const baseUrl = rawBaseUrl.replace(/\/$/, '');
 
   if (!apiKey) {
     throw createServiceError('CoinGecko API key is not configured.', 503);

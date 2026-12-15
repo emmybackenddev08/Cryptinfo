@@ -1,10 +1,11 @@
 import MarketSnapshot from '../models/marketSnapshot.js';
+import MediaCommentary from '../models/mediaCommentary.js';
 import getMarkets from './coingeckoService.js';
-import { createSnapshotFingerprint } from '../utils/fingerprint.js';
+import { createCommentaryPayload } from './mediaCommentaryService.js';
+import { createSha256Fingerprint, createSnapshotFingerprint } from '../utils/fingerprint.js';
 import {
   getFingerprintRegistrationFromDevnet,
-  prepareFingerprintRegistration,
-  confirmFingerprintRegistration,
+  registerFingerprintOnDevnet,
   verifyFingerprintOnDevnet,
 } from './solanaService.js';
 
@@ -185,10 +186,11 @@ async function verifySnapshotByTransactionSignature(signature) {
   if (!registration.snapshotId || !registration.fingerprint) {
     return {
       status: 'not_verified',
-      message: 'This successful transaction does not contain a valid CryptInfo snapshot fingerprint.',
+      message: 'This successful transaction does not contain a valid CryptInfo fingerprint.',
       transactionFound: true,
       transactionSucceeded: true,
       snapshotAvailable: false,
+      commentaryAvailable: false,
       transactionSignature: signature,
       slot: registration.slot,
       blockTime: registration.blockTime,
@@ -196,23 +198,34 @@ async function verifySnapshotByTransactionSignature(signature) {
     };
   }
 
-  let snapshot;
+  const isCommentary = registration.snapshotId.startsWith('commentary-');
+  const recordId = isCommentary
+    ? registration.snapshotId.slice('commentary-'.length)
+    : registration.snapshotId;
+  const recordLabel = isCommentary ? 'commentary' : 'snapshot';
+
+  let record;
   try {
-    snapshot = await MarketSnapshot.findById(registration.snapshotId).lean();
+    record = isCommentary
+      ? await MediaCommentary.findById(recordId).lean()
+      : await MarketSnapshot.findById(recordId).lean();
   } catch {
-    const error = new Error('The transaction was found, but CryptInfo could not retrieve the snapshot from MongoDB.');
+    const error = new Error(`The transaction was found, but CryptInfo could not retrieve the ${recordLabel} from MongoDB.`);
     error.status = 503;
     error.publicMessage = error.message;
     throw error;
   }
-  if (!snapshot) {
+
+  if (!record) {
     return {
       status: 'unable_to_verify',
-      message: 'The Devnet transaction is valid, but CryptInfo no longer has the matching snapshot data in MongoDB.',
+      recordType: recordLabel,
+      message: `The Devnet transaction is valid, but CryptInfo no longer has the matching ${recordLabel} record in MongoDB.`,
       transactionFound: true,
       transactionSucceeded: true,
       snapshotAvailable: false,
-      snapshotId: registration.snapshotId,
+      commentaryAvailable: false,
+      ...(isCommentary ? { commentaryId: recordId } : { snapshotId: recordId }),
       onChainFingerprint: registration.fingerprint,
       transactionSignature: signature,
       slot: registration.slot,
@@ -221,31 +234,49 @@ async function verifySnapshotByTransactionSignature(signature) {
     };
   }
 
-  const computedFingerprint = createSnapshotFingerprint(snapshot);
+  const computedFingerprint = isCommentary
+    ? createSha256Fingerprint(createCommentaryPayload(record))
+    : createSnapshotFingerprint(record);
   const fingerprintMatches = computedFingerprint === registration.fingerprint;
-  const storedFingerprintMatches = snapshot.fingerprint === registration.fingerprint;
+  const storedFingerprintMatches = record.fingerprint === registration.fingerprint;
 
   return {
     status: fingerprintMatches ? 'verified' : 'not_verified',
+    recordType: recordLabel,
     message: fingerprintMatches
-      ? 'The saved snapshot matches the fingerprint recorded in this successful Solana Devnet transaction.'
-      : 'The saved snapshot does not match the fingerprint recorded in this Solana Devnet transaction.',
+      ? `The saved ${recordLabel} matches the fingerprint recorded in this successful Solana Devnet transaction.`
+      : `The saved ${recordLabel} does not match the fingerprint recorded in this Solana Devnet transaction.`,
     transactionFound: true,
     transactionSucceeded: true,
     authorityMatches: true,
     authorityAddress: registration.authorityAddress,
-    snapshotAvailable: true,
+    snapshotAvailable: !isCommentary,
+    commentaryAvailable: isCommentary,
     fingerprintMatches,
     storedFingerprintMatches,
-    snapshot: {
-      id: snapshot._id,
-      source: snapshot.source,
-      category: snapshot.category,
-      currency: snapshot.currency,
-      count: snapshot.count,
-      retrievedAt: snapshot.retrievedAt,
-      hashAlgorithm: snapshot.hashAlgorithm,
-    },
+    ...(isCommentary
+      ? {
+          commentary: {
+            id: record._id,
+            title: record.title,
+            author: { name: record.authorName, role: record.authorRole },
+            publishedAt: record.publishedAt,
+            copyrightNotice: record.copyrightNotice,
+            license: record.license,
+            hashAlgorithm: record.hashAlgorithm,
+          },
+        }
+      : {
+          snapshot: {
+            id: record._id,
+            source: record.source,
+            category: record.category,
+            currency: record.currency,
+            count: record.count,
+            retrievedAt: record.retrievedAt,
+            hashAlgorithm: record.hashAlgorithm,
+          },
+        }),
     onChainFingerprint: registration.fingerprint,
     computedFingerprint,
     transactionSignature: signature,
@@ -255,14 +286,7 @@ async function verifySnapshotByTransactionSignature(signature) {
   };
 }
 
-async function prepareSolanaSnapshotRegistration(snapshotId, walletAddress) {
-  if (walletAddress !== process.env.SOLANA_AUTHORITY_ADDRESS?.trim()) {
-    const error = new Error('Connect the configured CryptInfo Phantom Devnet wallet before registering.');
-    error.status = 403;
-    error.publicMessage = error.message;
-    throw error;
-  }
-
+async function registerSolanaSnapshot(snapshotId) {
   const snapshot = await MarketSnapshot.findById(snapshotId).lean();
 
   if (!snapshot) {
@@ -294,6 +318,7 @@ async function prepareSolanaSnapshotRegistration(snapshotId, walletAddress) {
         id: snapshot._id,
         fingerprint: snapshot.fingerprint,
         cluster: snapshot.solanaCluster,
+        authorityAddress: snapshot.solanaAuthorityAddress ?? existingRegistration.authorityAddress ?? null,
         status: snapshot.solanaSubmissionStatus,
         submittedAt: snapshot.solanaSubmittedAt,
         transactionSignature: snapshot.solanaTransactionSignature,
@@ -302,46 +327,32 @@ async function prepareSolanaSnapshotRegistration(snapshotId, walletAddress) {
     }
   }
 
-  const prepared = await prepareFingerprintRegistration({
+  const registration = await registerFingerprintOnDevnet({
     snapshotId: snapshot._id.toString(),
     fingerprint: snapshot.fingerprint,
-    walletAddress,
   });
 
-  return { ...prepared, alreadyRegistered: false };
-}
-
-async function confirmSolanaSnapshotRegistration(snapshotId, signature) {
-  const snapshot = await MarketSnapshot.findById(snapshotId);
-  if (!snapshot) {
+  const updatedSnapshot = await MarketSnapshot.findById(snapshotId);
+  if (!updatedSnapshot) {
     const error = new Error('Snapshot not found.');
     error.status = 404;
     error.publicMessage = error.message;
     throw error;
   }
-
-  const registration = await confirmFingerprintRegistration({
-    signature,
-    snapshotId: snapshot._id.toString(),
-    fingerprint: snapshot.fingerprint,
-  });
-
-  snapshot.solanaCluster = 'devnet';
-  snapshot.solanaTransactionSignature = signature;
-  snapshot.solanaAuthorityAddress = registration.authorityAddress;
-  snapshot.solanaSubmissionStatus = 'submitted';
-  snapshot.solanaSubmittedAt = new Date();
-
-  await snapshot.save();
-  return snapshot;
+  updatedSnapshot.solanaCluster = 'devnet';
+  updatedSnapshot.solanaTransactionSignature = registration.transactionSignature;
+  updatedSnapshot.solanaAuthorityAddress = registration.authorityAddress;
+  updatedSnapshot.solanaSubmissionStatus = 'submitted';
+  updatedSnapshot.solanaSubmittedAt = new Date();
+  await updatedSnapshot.save();
+  return updatedSnapshot;
 }
 
 export {
   createSolanaSnapshot,
   getSolanaSnapshotById,
   getRecentSolanaSnapshots,
-  prepareSolanaSnapshotRegistration,
-  confirmSolanaSnapshotRegistration,
+  registerSolanaSnapshot,
   verifySnapshotByTransactionSignature,
   verifySolanaSnapshot,
 };

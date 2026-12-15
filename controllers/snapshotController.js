@@ -2,8 +2,7 @@ import {
   createSolanaSnapshot as saveSolanaSnapshot,
   getSolanaSnapshotById,
   getRecentSolanaSnapshots,
-  prepareSolanaSnapshotRegistration as prepareSnapshotRegistration,
-  confirmSolanaSnapshotRegistration as confirmSnapshotRegistration,
+  registerSolanaSnapshot as submitSnapshotRegistration,
   verifySolanaSnapshot as checkSolanaSnapshot,
 } from '../services/snapshotService.js';
 
@@ -140,44 +139,23 @@ async function listSolanaSnapshots(req, res, next) {
   }
 }
 
-async function prepareSnapshotOnSolana(req, res, next) {
+async function registerSnapshotOnSolana(req, res, next) {
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
     return next(createInputError('snapshot id must be a valid MongoDB ObjectId.'));
   }
 
-  const walletAddress = req.body?.walletAddress;
-  if (typeof walletAddress !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(walletAddress)) {
-    return next(createInputError('walletAddress must be a valid Solana public address.'));
-  }
-
   try {
-    const result = await prepareSnapshotRegistration(req.params.id, walletAddress);
-    return res.status(200).json(result);
-  } catch (error) {
-    return next(error);
-  }
-}
-
-async function confirmSnapshotOnSolana(req, res, next) {
-  if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
-    return next(createInputError('snapshot id must be a valid MongoDB ObjectId.'));
-  }
-
-  const signature = req.body?.signature;
-  if (typeof signature !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(signature.trim())) {
-    return next(createInputError('signature must be a valid Base58 Solana transaction signature.'));
-  }
-
-  try {
-    const snapshot = await confirmSnapshotRegistration(req.params.id, signature.trim());
-    const transactionSignature = snapshot.solanaTransactionSignature;
-    return res.status(200).json({
+    const snapshot = await submitSnapshotRegistration(req.params.id);
+    const alreadyRegistered = Boolean(snapshot.alreadyRegistered);
+    const transactionSignature = snapshot.solanaTransactionSignature ?? snapshot.transactionSignature;
+    return res.status(alreadyRegistered ? 200 : 201).json({
+      alreadyRegistered,
       id: snapshot.id,
       fingerprint: snapshot.fingerprint,
-      cluster: snapshot.solanaCluster,
-      authorityAddress: snapshot.solanaAuthorityAddress,
-      status: snapshot.solanaSubmissionStatus,
-      submittedAt: snapshot.solanaSubmittedAt,
+      cluster: snapshot.solanaCluster ?? snapshot.cluster,
+      authorityAddress: snapshot.solanaAuthorityAddress ?? snapshot.authorityAddress ?? null,
+      status: snapshot.solanaSubmissionStatus ?? snapshot.status,
+      submittedAt: snapshot.solanaSubmittedAt ?? snapshot.submittedAt,
       transactionSignature,
       explorerUrl: `https://explorer.solana.com/tx/${transactionSignature}?cluster=devnet`,
     });
@@ -282,7 +260,6 @@ export {
   createSolanaSnapshot,
   getSnapshot,
   listSolanaSnapshots,
-  prepareSnapshotOnSolana,
-  confirmSnapshotOnSolana,
+  registerSnapshotOnSolana,
   verifySnapshot,
 };
