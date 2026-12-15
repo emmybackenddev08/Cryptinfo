@@ -2,6 +2,7 @@ import MediaCommentary from '../models/mediaCommentary.js';
 import { createSha256Fingerprint } from '../utils/fingerprint.js';
 import {
   registerFingerprintOnDevnet,
+  verifyDevnetRegistrationSafe,
   verifyFingerprintOnDevnet,
 } from './solanaService.js';
 
@@ -68,10 +69,22 @@ async function registerAnalystCommentary(id) {
     }
   }
 
-  const registration = await registerFingerprintOnDevnet({
-    snapshotId: memoId,
-    fingerprint: commentary.fingerprint,
-  });
+  let registration;
+  try {
+    registration = await registerFingerprintOnDevnet({
+      snapshotId: memoId,
+      fingerprint: commentary.fingerprint,
+    });
+  } catch (error) {
+    if (error.status === 503 && error.transactionSignature) {
+      commentary.solanaCluster = 'devnet';
+      commentary.solanaTransactionSignature = error.transactionSignature;
+      commentary.solanaAuthorityAddress = error.authorityAddress ?? null;
+      commentary.solanaSubmittedAt = new Date();
+      await commentary.save();
+    }
+    throw error;
+  }
   commentary.solanaCluster = 'devnet';
   commentary.solanaTransactionSignature = registration.transactionSignature;
   commentary.solanaAuthorityAddress = registration.authorityAddress;
@@ -89,7 +102,7 @@ async function verifyAnalystCommentary(id, submittedCommentary) {
     commentary.solanaCluster === 'devnet' && commentary.solanaTransactionSignature
   );
   const chainVerification = hasRegistrationRecord
-    ? await verifyFingerprintOnDevnet({
+    ? await verifyDevnetRegistrationSafe({
         snapshotId: `commentary-${commentary._id.toString()}`,
         fingerprint: commentary.fingerprint,
         signature: commentary.solanaTransactionSignature,

@@ -219,6 +219,7 @@ async function verifySnapshot(req, res, next) {
   }
 }
 
+
 async function getSnapshot(req, res, next) {
   if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
     return next(createInputError('snapshot id must be a valid MongoDB ObjectId.'));

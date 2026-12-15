@@ -16,6 +16,16 @@
       "type": "string"
     },
     {
+      "key": "snapshotFingerprint",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "verificationPayload",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "commentaryId",
       "value": "",
       "type": "string"
@@ -440,8 +450,10 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('returns a recognized verification status', () => pm.expect(pm.response.json().status).to.be.oneOf(['verified', 'not_verified', 'unable_to_verify']));",
-              "pm.test('includes an explanatory message', () => pm.expect(pm.response.json().message).to.be.a('string').and.not.empty);"
+              "const body = pm.response.json();",
+              "pm.test('returns a recognized verification status', () => pm.expect(body.status).to.be.oneOf(['verified', 'not_verified', 'unable_to_verify']));",
+              "pm.test('includes an explanatory message', () => pm.expect(body.message).to.be.a('string').and.not.empty);",
+              "if (body.status === 'verified') pm.test('identifies snapshot or commentary recordType', () => pm.expect(body.recordType).to.be.oneOf(['snapshot', 'commentary']));"
             ]
           }
         }

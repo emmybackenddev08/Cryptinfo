@@ -252,13 +252,19 @@ async function registerFingerprintOnDevnet({ snapshotId, fingerprint }) {
   }]);
 
   let registration;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
     registration = await getFingerprintRegistrationFromDevnet(signature);
     if (registration.transactionFound) break;
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 1200));
   }
   if (!registration?.transactionFound) {
-    throw createSolanaError(`Devnet accepted the transaction but has not finalized it yet. Transaction signature: ${signature}`, 503);
+    const error = createSolanaError(
+      `Devnet accepted the transaction but has not finalized it yet. Transaction signature: ${signature}`,
+      503,
+    );
+    error.transactionSignature = signature;
+    error.authorityAddress = authorityAddress;
+    throw error;
   }
   if (!registration.transactionSucceeded || !registration.authorityMatches
       || registration.snapshotId !== snapshotId || registration.fingerprint !== fingerprint) {
@@ -309,9 +315,26 @@ async function verifyFingerprintOnDevnet({ snapshotId, fingerprint, signature })
   };
 }
 
+async function verifyDevnetRegistrationSafe({ snapshotId, fingerprint, signature }) {
+  try {
+    return await verifyFingerprintOnDevnet({ snapshotId, fingerprint, signature });
+  } catch (error) {
+    if (error.status !== 503) throw error;
+    return {
+      transactionFound: false,
+      transactionSucceeded: false,
+      memoMatches: false,
+      slot: null,
+      status: 'unable_to_verify',
+      message: error.publicMessage || 'Solana Devnet is temporarily unavailable.',
+    };
+  }
+}
+
 export {
   getFingerprintRegistrationFromDevnet,
   registerFingerprintOnDevnet,
   confirmFingerprintRegistration,
+  verifyDevnetRegistrationSafe,
   verifyFingerprintOnDevnet,
 };

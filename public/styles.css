@@ -389,7 +389,7 @@ h1 span {
 .text-button:hover { color: var(--cyan-bright); text-decoration: underline; }
 .history-list { margin-top: 13px; }
 .history-row {
-  display: grid; grid-template-columns: minmax(125px, 1.25fr) minmax(120px, 1.2fr) minmax(90px, .8fr) minmax(80px, .65fr) auto;
+  display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(90px, 1fr) auto;
   gap: 12px; align-items: center; padding: 11px 4px; border-top: 1px solid var(--line);
 }
 .history-id { overflow: hidden; color: var(--ink); font: 9px 'DM Mono', monospace; text-overflow: ellipsis; white-space: nowrap; }
@@ -526,12 +526,9 @@ h1 span {
   .control-row .button { flex: 1; }
   .proof-actions .button { flex: 1; }
   .history-panel { padding: 15px 13px 7px; }
-  .history-row { grid-template-columns: minmax(100px, 1fr) auto; gap: 5px 10px; }
-  .history-hash { grid-column: 1; }
-  .history-date { grid-column: 1; }
-  .history-count { display: none; }
-  .history-status { grid-column: 2; grid-row: 1; justify-self: end; }
-  .history-open { grid-column: 2; grid-row: 2 / 4; justify-self: end; }
+  .history-row { grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; }
+  .history-row code { grid-column: 2; }
+  .history-arrow { grid-column: 3; grid-row: 1 / 3; }
   .page-footer { flex-wrap: wrap; justify-content: center; row-gap: 8px; padding-top: 11px; }
   .page-footer p { order: 3; width: 100%; text-align: center; }
 }

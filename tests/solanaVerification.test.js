@@ -14,7 +14,7 @@ import {
 } from '../services/solanaService.js';
 import MarketSnapshot from '../models/marketSnapshot.js';
 import MediaCommentary from '../models/mediaCommentary.js';
-import { createCommentaryPayload } from '../services/mediaCommentaryService.js';
+import { createCommentaryPayload, verifyAnalystCommentary } from '../services/mediaCommentaryService.js';
 import { registerSolanaSnapshot, verifySnapshotByTransactionSignature } from '../services/snapshotService.js';
 import { createSha256Fingerprint, createSnapshotFingerprint } from '../utils/fingerprint.js';
 
@@ -298,6 +298,55 @@ test('registerSolanaSnapshot returns alreadyRegistered metadata including author
     });
   } finally {
     MarketSnapshot.findById = originalFindById;
+  }
+});
+
+test('verifyAnalystCommentary returns unable_to_verify instead of throwing 503 when Devnet RPC is unreachable', async () => {
+  const commentaryId = 'fedcba9876543210fedcba98';
+  const submitted = {
+    title: 'Solana ecosystem research note',
+    content: 'Original research content.',
+    authorName: 'CryptInfo Research',
+    authorRole: 'Research editor',
+    sourceLinks: [],
+    relatedCoinIds: ['solana'],
+    copyrightNotice: '© 2026 CryptInfo',
+    license: 'All rights reserved',
+    publishedAt: new Date('2026-12-02T12:00:00.000Z'),
+  };
+  const commentaryRecord = {
+    ...submitted,
+    _id: commentaryId,
+    hashAlgorithm: 'SHA-256',
+    fingerprint: createSha256Fingerprint(createCommentaryPayload(submitted)),
+    solanaCluster: 'devnet',
+    solanaTransactionSignature: signature,
+  };
+
+  const originalFindById = MediaCommentary.findById;
+  const originalFetch = globalThis.fetch;
+  const originalRpcUrl = process.env.SOLANA_RPC_URL;
+  const originalAuthority = process.env.SOLANA_AUTHORITY_ADDRESS;
+  MediaCommentary.findById = () => ({ lean: async () => commentaryRecord });
+  process.env.SOLANA_RPC_URL = 'https://api.devnet.solana.com';
+  process.env.SOLANA_AUTHORITY_ADDRESS = authorityAddress;
+  globalThis.fetch = async () => {
+    throw new Error('RPC timeout');
+  };
+
+  try {
+    const result = await verifyAnalystCommentary(commentaryId, submitted);
+    assert.equal(result.fingerprintMatches, true);
+    assert.equal(result.registered, false);
+    assert.equal(result.verified, false);
+    assert.equal(result.solanaRegistration.chainVerification.status, 'unable_to_verify');
+  } finally {
+    MediaCommentary.findById = originalFindById;
+    globalThis.fetch = originalFetch;
+    if (originalRpcUrl === undefined) delete process.env.SOLANA_RPC_URL;
+    else process.env.SOLANA_RPC_URL = originalRpcUrl;
+    if (originalAuthority === undefined) delete process.env.SOLANA_AUTHORITY_ADDRESS;
+    else process.env.SOLANA_AUTHORITY_ADDRESS = originalAuthority;
   }
 });
 

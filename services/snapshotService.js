@@ -6,6 +6,7 @@ import { createSha256Fingerprint, createSnapshotFingerprint } from '../utils/fin
 import {
   getFingerprintRegistrationFromDevnet,
   registerFingerprintOnDevnet,
+  verifyDevnetRegistrationSafe,
   verifyFingerprintOnDevnet,
 } from './solanaService.js';
 
@@ -93,23 +94,11 @@ async function verifySolanaSnapshot(snapshotId, submittedSnapshot) {
         status: 'not_registered',
       };
   if (hasRegistrationRecord) {
-    try {
-      chainVerification = await verifyFingerprintOnDevnet({
-        snapshotId: snapshot._id.toString(),
-        fingerprint: snapshot.fingerprint,
-        signature: snapshot.solanaTransactionSignature,
-      });
-    } catch (error) {
-      if (error.status !== 503) throw error;
-      chainVerification = {
-        transactionFound: false,
-        transactionSucceeded: false,
-        memoMatches: false,
-        slot: null,
-        status: 'unable_to_verify',
-        message: error.publicMessage || 'Solana Devnet is temporarily unavailable.',
-      };
-    }
+    chainVerification = await verifyDevnetRegistrationSafe({
+      snapshotId: snapshot._id.toString(),
+      fingerprint: snapshot.fingerprint,
+      signature: snapshot.solanaTransactionSignature,
+    });
   }
   const registered = hasRegistrationRecord && chainVerification.status === 'verified';
 
@@ -327,10 +316,26 @@ async function registerSolanaSnapshot(snapshotId) {
     }
   }
 
-  const registration = await registerFingerprintOnDevnet({
-    snapshotId: snapshot._id.toString(),
-    fingerprint: snapshot.fingerprint,
-  });
+  let registration;
+  try {
+    registration = await registerFingerprintOnDevnet({
+      snapshotId: snapshot._id.toString(),
+      fingerprint: snapshot.fingerprint,
+    });
+  } catch (error) {
+    if (error.status === 503 && error.transactionSignature) {
+      const pendingSnapshot = await MarketSnapshot.findById(snapshotId);
+      if (pendingSnapshot) {
+        pendingSnapshot.solanaCluster = 'devnet';
+        pendingSnapshot.solanaTransactionSignature = error.transactionSignature;
+        pendingSnapshot.solanaAuthorityAddress = error.authorityAddress ?? null;
+        pendingSnapshot.solanaSubmissionStatus = 'submitted';
+        pendingSnapshot.solanaSubmittedAt = new Date();
+        await pendingSnapshot.save();
+      }
+    }
+    throw error;
+  }
 
   const updatedSnapshot = await MarketSnapshot.findById(snapshotId);
   if (!updatedSnapshot) {

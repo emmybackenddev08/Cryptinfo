@@ -75,8 +75,9 @@ function renderMarket(result) {
   $('#market-rows').innerHTML = records.slice(0, 10).map((coin) => {
     const change = coin.price_change_percentage_24h;
     const symbol = escapeHtml((coin.symbol || '').toUpperCase());
+    const imageUrl = safeUrl(coin.image);
     return `<tr data-token-id="${escapeHtml(coin.id)}" class="market-row-clickable" tabindex="0">
-      <td><div class="asset-cell">${coin.image ? `<img class="coin-image" src="${escapeHtml(safeUrl(coin.image) || '')}" alt="" loading="lazy">` : '<span class="coin-placeholder">◆</span>'}<span><strong>${escapeHtml(coin.name)}</strong><small>${symbol}</small></span></div></td>
+      <td><div class="asset-cell">${imageUrl ? `<img class="coin-image" src="${escapeHtml(imageUrl)}" alt="" loading="lazy">` : '<span class="coin-placeholder">◆</span>'}<span><strong>${escapeHtml(coin.name)}</strong><small>${symbol}</small></span></div></td>
       <td>${formatCurrency(coin.current_price)}</td>
       <td class="${change >= 0 ? 'positive' : 'negative'}">${Number.isFinite(change) ? `${change >= 0 ? '+' : ''}${change.toFixed(2)}%` : '—'}</td>
       <td>${formatCurrency(coin.market_cap, true)}</td><td>${formatCurrency(coin.total_volume, true)}</td>
@@ -96,7 +97,8 @@ function mediaCard(item, kind = '') {
   const link = safeUrl(item.url);
   const attribution = [item.author?.name || item.author, item.publisher].filter(Boolean).join(' · ');
   const linkOpen = link ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || 'Untitled')}</a>` : escapeHtml(item.title || 'Untitled');
-  return `<article class="media-item ${kind}"><div class="media-item-meta"><span>${escapeHtml(item.type || 'article')}</span><time>${escapeHtml(formatDate(item.publishedAt))}</time></div><h3>${linkOpen}</h3>${(item.content || item.summary) ? `<p>${escapeHtml(item.content || item.summary)}</p>` : ''}<div class="media-byline">${escapeHtml(attribution || 'Source attribution unavailable')}</div>${item.copyrightNotice ? `<small>${escapeHtml(item.copyrightNotice)} · ${escapeHtml(item.license || '')}</small>` : ''}${item.fingerprint ? `<div class="fingerprint-short">SHA-256 · ${escapeHtml(item.fingerprint.slice(0, 18))}…</div>` : ''}</article>`;
+  const rights = [item.copyrightNotice, item.license].filter(Boolean).join(' · ');
+  return `<article class="media-item ${kind}"><div class="media-item-meta"><span>${escapeHtml(item.type || 'article')}</span><time>${escapeHtml(formatDate(item.publishedAt))}</time></div><h3>${linkOpen}</h3>${(item.content || item.summary) ? `<p>${escapeHtml(item.content || item.summary)}</p>` : ''}<div class="media-byline">${escapeHtml(attribution || 'Source attribution unavailable')}</div>${rights ? `<small class="commentary-license">${escapeHtml(rights)}</small>` : ''}${item.fingerprint ? `<div class="fingerprint-short">SHA-256 · ${escapeHtml(item.fingerprint.slice(0, 18))}…</div>` : ''}</article>`;
 }
 
 function getMediaItems(tab = state.mediaTab) {
@@ -107,16 +109,37 @@ function getMediaItems(tab = state.mediaTab) {
   return media.news?.items || [];
 }
 
+function getMediaSectionError(tab = state.mediaTab) {
+  const media = state.media;
+  if (!media) return null;
+  if (tab === 'articles') return media.articles?.error;
+  if (tab === 'insights') return media.analystCommentary?.providerInsights?.error;
+  return media.news?.error;
+}
+
+function renderCommentaryList(items = []) {
+  $('#commentary-list').innerHTML = items.map((item) => {
+    const sourceLinks = (item.sourceLinks || []).map((source) => {
+      const url = safeUrl(source.url);
+      return url ? `<a class="commentary-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Source: ${escapeHtml(source.title)} ↗</a>` : '';
+    }).join('');
+    return `${mediaCard(item, 'commentary-item')}${item.author?.role ? `<div class="media-byline">${escapeHtml(item.author.role)}</div>` : ''}${sourceLinks}<div class="commentary-actions"><button type="button" data-commentary-action="verify" data-commentary-id="${escapeHtml(item.id)}">Verify fingerprint</button><button type="button" data-commentary-action="register" data-commentary-id="${escapeHtml(item.id)}">${item.solanaRegistration ? 'View registration' : 'Register on Devnet'}</button></div><div class="commentary-action-result" data-commentary-result="${escapeHtml(item.id)}" role="status"></div>`;
+  }).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
+}
+
 function renderMedia() {
   if (!state.media) return;
   const media = state.media;
-  const commentary = media.analystCommentary?.authoredByCryptInfo?.items || [];
+  const commentary = state.commentary.length
+    ? state.commentary
+    : (media.analystCommentary?.authoredByCryptInfo?.items || []);
   const insights = media.analystCommentary?.providerInsights?.items || [];
   $('#news-count').textContent = (media.news?.items || []).length;
   $('#article-count').textContent = (media.articles?.items || []).length;
   $('#insight-count').textContent = insights.length;
-  $('#media-list').innerHTML = getMediaItems().map((item) => mediaCard(item)).join('') || `<div class="empty-state">${escapeHtml(media[state.mediaTab === 'articles' ? 'articles' : 'news']?.error || 'No items are available in this section.')}</div>`;
-  $('#commentary-list').innerHTML = commentary.map((item) => `${mediaCard(item, 'commentary-item')}${item.author?.role ? `<div class="media-byline">${escapeHtml(item.author.role)}</div>` : ''}${(item.sourceLinks || []).map((source) => { const url = safeUrl(source.url); return url ? `<a class="commentary-source-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">Source: ${escapeHtml(source.title)} ↗</a>` : ''; }).join('')}${item.license ? `<small class="commentary-license">${escapeHtml(item.copyrightNotice || '')} · ${escapeHtml(item.license)}</small>` : ''}<div class="commentary-actions"><button type="button" data-commentary-action="verify" data-commentary-id="${escapeHtml(item.id)}">Verify fingerprint</button><button type="button" data-commentary-action="register" data-commentary-id="${escapeHtml(item.id)}">${item.solanaRegistration ? 'View registration' : 'Register on Devnet'}</button></div><div class="commentary-action-result" data-commentary-result="${escapeHtml(item.id)}" role="status"></div>`).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
+  $('#media-list').innerHTML = getMediaItems().map((item) => mediaCard(item)).join('')
+    || `<div class="empty-state">${escapeHtml(getMediaSectionError() || 'No items are available in this section.')}</div>`;
+  renderCommentaryList(commentary);
   const insight = insights[0];
   $('#provider-insight').innerHTML = insight ? mediaCard(insight, 'provider-item') : '<div class="empty-state compact">No provider insight is available right now.</div>';
 }
@@ -167,8 +190,10 @@ async function refreshCommentary() {
   try {
     const result = await request('/api/media/commentary?limit=10&coinId=solana');
     state.commentary = result.data || [];
-    if (state.media) renderMedia();
-    else $('#commentary-list').innerHTML = state.commentary.map((item) => mediaCard(item, 'commentary-item')).join('') || '<div class="empty-state compact">No CryptInfo commentary has been published yet.</div>';
+    if (state.media?.analystCommentary?.authoredByCryptInfo) {
+      state.media.analystCommentary.authoredByCryptInfo.items = state.commentary;
+    }
+    renderCommentaryList(state.commentary);
   } catch (error) { $('#commentary-list').innerHTML = `<div class="empty-state compact">Could not load commentary: ${escapeHtml(error.message)}</div>`; }
 }
 
@@ -199,9 +224,15 @@ async function registerCommentary(id) {
   try {
     target.textContent = 'CryptInfo is signing and submitting the fingerprint to Devnet…';
     const result = await request(`/api/media/commentary/${encodeURIComponent(id)}/register`, { method: 'POST' });
-    target.innerHTML = `Registered on Devnet. <a href="${escapeHtml(safeUrl(result.solanaRegistration?.explorerUrl) || '#')}" target="_blank" rel="noopener noreferrer">View transaction</a>`;
-    target.className = 'commentary-action-result success';
+    const explorerUrl = safeUrl(result.solanaRegistration?.explorerUrl);
     await refreshCommentary();
+    const updatedTarget = document.querySelector(`[data-commentary-result="${CSS.escape(id)}"]`);
+    if (updatedTarget) {
+      updatedTarget.innerHTML = explorerUrl
+        ? `Registered on Devnet. <a href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer">View transaction</a>`
+        : 'Registered on Devnet.';
+      updatedTarget.className = 'commentary-action-result success';
+    }
   } catch (error) { target.textContent = error.message; target.className = 'commentary-action-result error'; }
 }
 
@@ -254,6 +285,9 @@ async function refreshHistory() {
 }
 
 async function loadDashboard() {
+  const liveStatus = document.querySelector('.live-status');
+  setNotice('');
+  liveStatus?.classList.remove('offline');
   $('#connection-label').textContent = 'Connecting';
   const [marketResult, mediaResult] = await Promise.allSettled([
     request(state.marketScope === 'global' ? '/api/markets?currency=usd&page=1&perPage=25' : '/api/markets/solana?currency=usd&page=1&perPage=25'),
@@ -273,6 +307,7 @@ async function loadDashboard() {
       : 'Values reflect the displayed page, not the entire Solana ecosystem.';
     $('#connection-label').textContent = 'Live data';
   } else {
+    liveStatus?.classList.add('offline');
     $('#connection-label').textContent = 'Market unavailable';
     $('#market-rows').innerHTML = `<tr><td colspan="5" class="empty-state">${escapeHtml(marketResult.reason.message)}</td></tr>`;
     setNotice('Market data could not load. Check the server and CoinGecko configuration.');
@@ -281,6 +316,7 @@ async function loadDashboard() {
     state.media = mediaResult.value;
     renderMedia();
   } else {
+    liveStatus?.classList.add('offline');
     $('#media-list').innerHTML = `<div class="empty-state">${escapeHtml(mediaResult.reason.message)}</div>`;
     $('#connection-label').textContent = marketResult.status === 'fulfilled' ? 'Live data · media unavailable' : 'API unavailable';
   }
