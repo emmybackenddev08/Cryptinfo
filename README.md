@@ -249,6 +249,6 @@ The test suite covers HTTP health/security headers, route validation, cache beha
 
 - `.env` is private. Keep CoinGecko keys, `MEDIA_EDITOR_API_KEY`, and `ATLAS_URI` out of GitHub and Postman collection exports. `SOLANA_AUTHORITY_ADDRESS` is a public address; its private key stays in Phantom and is never sent to CryptInfo.
 - CoinGecko market/token responses are cached in memory for up to 60 seconds. Fresh snapshot creation bypasses this cache so the retrieval timestamp matches that snapshot’s upstream request.
-- The API-wide rate limit is 100 requests per 15 minutes per client. Snapshot and commentary registration/verification share a 10-per-hour limit.
+- The API-wide rate limit is 100 requests per 15 minutes per client. Snapshot and commentary registration/verification share a 30-per-hour limit.
 - Request bodies are limited to 1 MB. Helmet adds common security headers, CORS uses the configured origin list, and errors avoid returning internal stack traces or API credentials.
 - The editor publishing route is protected by a separate key. Public users can read published items and verify fingerprints; they cannot publish without the editor key.
