@@ -170,6 +170,10 @@ The browser dashboard uses the API features directly: the Markets selector switc
 
 Market endpoints accept `currency`, `page`, and `perPage`; `perPage` is limited to 250. Snapshot creation accepts optional `attribution` fields: `creator`, `copyrightNotice`, and `license`. When provided, those fields are included in the fingerprint.
 
+**Example: Solana ecosystem markets.** `GET /api/markets/solana?currency=usd&page=1&perPage=25` returns `200 OK` with CoinGecko as the source, the retrieval timestamp, and 25 market records.
+
+![Postman: GET /api/markets/solana returning 200 OK with 25 CoinGecko records](images/solana-markets-response.jpg)
+
 ### Public verification by transaction signature
 
 Send `POST /api/verification/transaction` with `{ "signature": "<Devnet transaction signature>" }`. This endpoint does not require an account. It fetches the finalized Devnet transaction, checks that it succeeded and was signed by CryptInfo's configured Devnet authority, parses the `cryptinfo:v1:<id>:<fingerprint>` (or `cryptinfo:v1:commentary-<id>:<fingerprint>`) memo, finds the corresponding MongoDB snapshot or commentary record, and recomputes its fingerprint.
@@ -224,6 +228,16 @@ The response includes an SHA-256 fingerprint over the commentary text, author at
 Snapshot creation fetches fresh CoinGecko data (it bypasses the short-lived cache), records the source and retrieval timestamp, stores the full market records in MongoDB, and computes a SHA-256 fingerprint. The fingerprint uses a stable key order so the same data produces the same hash.
 
 To register a snapshot, call `POST /api/snapshots/:id/register`. CryptInfo builds a Memo transaction containing the snapshot ID and fingerprint, signs it with the configured Devnet authority keypair (`SOLANA_SECRET_KEY`), submits it to Solana Devnet, verifies the finalized transaction, and saves the transaction signature in MongoDB. To verify a snapshot, send `GET /api/snapshots/:id` to retrieve the saved payload, then send that payload as `snapshotData` to `POST /api/snapshots/:id/verify`. The endpoint recomputes SHA-256, compares the result with the saved fingerprint, and checks the finalized Devnet Memo transaction.
+
+### Example run
+
+**1. Create a snapshot.** `POST /api/snapshots/solana` fetches fresh market data, saves it, and returns `201 Created` with the snapshot ID, source, retrieval time, record count, and SHA-256 fingerprint.
+
+![Postman: POST /api/snapshots/solana returning 201 Created with the snapshot ID and SHA-256 fingerprint](images/snapshot-created.jpg)
+
+**2. Register the fingerprint on Solana Devnet.** `POST /api/snapshots/:id/register` submits the snapshot ID and fingerprint in a Memo transaction. The response returns `201 Created` for the same snapshot ID and fingerprint, with the cluster set to `devnet`.
+
+![Postman: POST /api/snapshots/:id/register returning 201 Created on the devnet cluster](images/snapshot-registered-devnet.jpg)
 
 For commentary, the Postman collection includes **Get Commentary Details**, which prepares the payload for **Verify Analyst Commentary**. The registration request is manual because it submits a blockchain transaction.
 
